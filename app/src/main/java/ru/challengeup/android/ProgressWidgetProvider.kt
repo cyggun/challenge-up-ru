@@ -27,14 +27,15 @@ class ProgressWidgetProvider : AppWidgetProvider() {
                 for (appWidgetId in appWidgetIds) {
                     val views = RemoteViews(context.packageName, R.layout.widget_progress)
                     if (first == null) {
-                        views.setTextViewText(R.id.widgetTitle, "Challenge Up")
-                        views.setTextViewText(R.id.widgetProgress, "Нет активных челленджей")
+                        views.setTextViewText(R.id.widgetTitle, "Импульс")
+                        views.setTextViewText(R.id.widgetProgress, "Нет активных вызовов")
+                        views.setProgressBar(R.id.widgetBar, 100, 0, false)
                     } else {
-                        views.setTextViewText(R.id.widgetTitle, first.title)
-                        views.setTextViewText(
-                            R.id.widgetProgress,
-                            "Прогресс: $done из ${first.durationDays} дней"
-                        )
+                        val percent = if (first.durationDays > 0)
+                            (done * 100 / first.durationDays) else 0
+                        views.setTextViewText(R.id.widgetTitle, "${first.emoji} ${first.title}")
+                        views.setTextViewText(R.id.widgetProgress, "$done из ${first.durationDays} дней • $percent%")
+                        views.setProgressBar(R.id.widgetBar, 100, percent, false)
                     }
                     appWidgetManager.updateAppWidget(appWidgetId, views)
                 }
