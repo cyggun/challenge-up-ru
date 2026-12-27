@@ -157,7 +157,7 @@ fun categoryColors(category: String): List<Color> = when (category) {
 }
 
 @Composable
-fun ImpulseApp(viewModel: ChallengeViewModel = viewModel()) {
+fun ImpulseApp(vm: ChallengeViewModel = viewModel()) {
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     val context = LocalContext.current
 
@@ -173,18 +173,18 @@ fun ImpulseApp(viewModel: ChallengeViewModel = viewModel()) {
 
     when (val s = screen) {
         is Screen.Home -> HomeScreen(
-            viewModel = viewModel,
+            viewModel = vm,
             onOpen = { id -> screen = Screen.Detail(id) },
             onCreate = { screen = Screen.Create }
         )
         is Screen.Create -> CreateChallengeScreen(
-            viewModel = viewModel,
+            viewModel = vm,
             onBack = { screen = Screen.Home },
             onDone = { screen = Screen.Home }
         )
         is Screen.Detail -> ChallengeDetailScreen(
             challengeId = s.challengeId,
-            viewModel = viewModel,
+            viewModel = vm,
             onBack = { screen = Screen.Home },
             onShare = { ch, done -> shareProgress(context, ch, done) }
         )
