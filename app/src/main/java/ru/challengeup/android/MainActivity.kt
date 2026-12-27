@@ -227,9 +227,15 @@ fun HomeScreen(
         }
     ) { padding ->
         if (tab == 0) {
-            MyChallengesTab(active, totalCompleted, onOpen, padding)
+            MyChallengesTab(
+                active = active,
+                totalCompleted = totalCompleted,
+                onOpen = onOpen,
+                padding = padding,
+                vm = vm
+            )
         } else {
-            CatalogTab(active, vm, padding)
+            CatalogTab(active = active, vm = vm, padding = padding)
         }
     }
 }
@@ -239,7 +245,8 @@ fun MyChallengesTab(
     active: List<Challenge>,
     totalCompleted: Int,
     onOpen: (Int) -> Unit,
-    padding: PaddingValues
+    padding: PaddingValues,
+    vm: ChallengeViewModel
 ) {
     val dateStr = remember {
         SimpleDateFormat("d MMMM, EEEE", Locale("ru")).format(Date())
