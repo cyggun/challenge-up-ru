@@ -1,6 +1,7 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package ru.challengeup.android
 
-import androidx.compose.foundation.horizontalScroll
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
@@ -12,12 +13,22 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -35,9 +46,37 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -152,7 +191,6 @@ fun ImpulseApp(viewModel: ChallengeViewModel = viewModel()) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     viewModel: ChallengeViewModel,
@@ -207,7 +245,7 @@ fun MyChallengesTab(
         SimpleDateFormat("d MMMM, EEEE", Locale("ru")).format(Date())
     }
     val quote = remember {
-        Motivation.quotes[(System.currentTimeMillis() / 86400000L).toInt() % Motivation.quotes.size]
+        Motivation.quotes[((System.currentTimeMillis() / 86400000L) % Motivation.quotes.size).toInt()]
     }
 
     LazyColumn(
@@ -349,7 +387,7 @@ fun ActiveChallengeCard(
 
     val todayIndex = (((System.currentTimeMillis() - challenge.startDateMillis) / 86400000L))
         .toInt()
-        .coerceIn(0, challenge.durationDays - 1)
+        .coerceIn(0, (challenge.durationDays - 1).coerceAtLeast(0))
     val todayDone = checkIns.firstOrNull { it.dayIndex == todayIndex }?.completed == true
     val colors = categoryColors(challenge.category)
 
@@ -418,7 +456,7 @@ fun ActiveChallengeCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("Серия: ${done}", style = MaterialTheme.typography.labelMedium)
+                    Text("Серия: $done", style = MaterialTheme.typography.labelMedium)
                 }
                 FilledTonalButton(
                     onClick = {
@@ -493,7 +531,7 @@ fun LazyRowChips(cats: List<String>, selected: String, onSelect: (String) -> Uni
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScrollCompat(),
+            .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         cats.forEach { cat ->
@@ -504,13 +542,6 @@ fun LazyRowChips(cats: List<String>, selected: String, onSelect: (String) -> Uni
             )
         }
     }
-}
-
-@Composable
-private fun Modifier.horizontalScrollCompat(): Modifier {
-    return this.then(
-        Modifier.horizontalScroll(rememberScrollState())
-    )
 }
 
 @Composable
@@ -543,4 +574,429 @@ fun PresetCard(
                 Text(
                     preset.description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVar
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "${preset.category} • ${preset.days} дней",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.first(),
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = onStart,
+                enabled = !alreadyActive,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(if (alreadyActive) "Идёт" else "Начать")
+            }
+        }
+    }
+}
+
+@Composable
+fun CreateChallengeScreen(
+    viewModel: ChallengeViewModel,
+    onBack: () -> Unit,
+    onDone: () -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var days by remember { mutableIntStateOf(21) }
+    var category by remember { mutableStateOf("Привычка") }
+    var emoji by remember { mutableStateOf("🎯") }
+
+    val emojis = listOf("🎯", "🔥", "💪", "🧠", "📚", "💧", "🏃", "🧘", "🌙", "✍️")
+    val cats = listOf("Привычка", "Здоровье", "Фокус", "Дисциплина", "Мышление")
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Новый вызов") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .padding(16.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text("Иконка вызова", fontWeight = FontWeight.Bold)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                emojis.forEach { e ->
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (emoji == e) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            .clickable { emoji = e },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(e, fontSize = 22.sp)
+                    }
+                }
+            }
+
+            Text("Категория", fontWeight = FontWeight.Bold)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                cats.forEach { c ->
+                    FilterChip(
+                        selected = category == c,
+                        onClick = { category = c },
+                        label = { Text(c) }
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text("Название вызова") },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            )
+            OutlinedTextField(
+                value = description,
+                onValueChange = { description = it },
+                label = { Text("Что и зачем делать") },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 2,
+                shape = RoundedCornerShape(14.dp)
+            )
+
+            Text("Длительность: $days дней", fontWeight = FontWeight.Bold)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(7, 14, 21, 30, 60, 90).forEach { d ->
+                    FilterChip(
+                        selected = days == d,
+                        onClick = { days = d },
+                        label = { Text("$d") }
+                    )
+                }
+            }
+            Slider(
+                value = days.toFloat(),
+                onValueChange = { days = it.toInt() },
+                valueRange = 7f..90f
+            )
+
+            Button(
+                onClick = {
+                    viewModel.createChallenge(title, description, days, category, emoji)
+                    onDone()
+                },
+                enabled = title.isNotBlank(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Text("Запустить вызов 🚀", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+fun ChallengeDetailScreen(
+    challengeId: Int,
+    viewModel: ChallengeViewModel,
+    onBack: () -> Unit,
+    onShare: (Challenge, Int) -> Unit
+) {
+    val challenge by viewModel.observeChallenge(challengeId)
+        .collectAsStateWithLifecycle(initialValue = null)
+    val checkIns by viewModel.observeCheckIns(challengeId)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val ch = challenge ?: return
+    val completedDays = checkIns.count { it.completed }
+    val totalDays = ch.durationDays
+    val progress = if (totalDays > 0) completedDays.toFloat() / totalDays else 0f
+    val animated by animateFloatAsState(targetValue = progress, label = "ring")
+    val colors = categoryColors(ch.category)
+
+    val todayIndex = (((System.currentTimeMillis() - ch.startDateMillis) / 86400000L))
+        .toInt()
+        .coerceIn(0, (totalDays - 1).coerceAtLeast(0))
+    val todayDone = checkIns.firstOrNull { it.dayIndex == todayIndex }?.completed == true
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(ch.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { onShare(ch, completedDays) }) {
+                        Icon(Icons.Default.Share, contentDescription = "Поделиться")
+                    }
+                    if (ch.isActive) {
+                        IconButton(onClick = {
+                            viewModel.setActive(ch.id, false)
+                            onBack()
+                        }) {
+                            Icon(Icons.Default.Archive, contentDescription = "В архив")
+                        }
+                    } else {
+                        IconButton(onClick = { viewModel.setActive(ch.id, true) }) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Возобновить")
+                        }
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .padding(16.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Brush.linearGradient(colors))
+                    .padding(20.dp)
+            ) {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(ch.emoji, fontSize = 34.sp)
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                ch.title,
+                                color = Color.White,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                "${ch.category} • $totalDays дней",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        ch.description,
+                        color = Color.White.copy(alpha = 0.92f),
+                        fontSize = 14.sp
+                    )
+                }
+            }
+
+            Card(shape = RoundedCornerShape(22.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier.size(110.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val stroke = Stroke(width = 14.dp.toPx(), cap = StrokeCap.Round)
+                            val inset = stroke.width / 2
+                            val arcSize = Size(size.width - stroke.width, size.height - stroke.width)
+                            drawArc(
+                                color = colors.first().copy(alpha = 0.2f),
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = stroke
+                            )
+                            drawArc(
+                                color = colors.first(),
+                                startAngle = -90f,
+                                sweepAngle = 360f * animated,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = stroke
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                "${(progress * 100).toInt()}%",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 22.sp
+                            )
+                            Text("$completedDays/$totalDays", fontSize = 12.sp)
+                        }
+                    }
+                    Spacer(Modifier.width(20.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        InfoRow("🔥 Серия", "$completedDays дн.")
+                        InfoRow("✅ Выполнено", "$completedDays")
+                        InfoRow("⏳ Осталось", "${(totalDays - completedDays).coerceAtLeast(0)}")
+                    }
+                }
+            }
+
+            if (ch.isActive) {
+                Button(
+                    onClick = { viewModel.toggleDay(ch.id, todayIndex, !todayDone) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (todayDone) colors.first().copy(alpha = 0.75f)
+                        else colors.first()
+                    )
+                ) {
+                    Icon(
+                        if (todayDone) Icons.Default.CheckCircle else Icons.Default.Check,
+                        contentDescription = null
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (todayDone) "Сегодня отмечено ✓ (День ${todayIndex + 1})"
+                        else "Отметить сегодня (День ${todayIndex + 1})",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            if (completedDays >= totalDays) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3CD)),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("🏆", fontSize = 28.sp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "Вызов полностью пройден! Ты молодец.",
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF7A5A00)
+                        )
+                    }
+                }
+            }
+
+            Text(
+                "Календарь дней",
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                (0 until totalDays).toList().chunked(7).forEach { week ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        week.forEach { dayIndex ->
+                            val done = checkIns.firstOrNull { it.dayIndex == dayIndex }?.completed == true
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        when {
+                                            done -> colors.first()
+                                            dayIndex == todayIndex -> colors.first().copy(alpha = 0.22f)
+                                            else -> MaterialTheme.colorScheme.surfaceVariant
+                                        }
+                                    )
+                                    .clickable(enabled = ch.isActive) {
+                                        viewModel.toggleDay(ch.id, dayIndex, !done)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (done) {
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        "${dayIndex + 1}",
+                                        fontSize = 12.sp,
+                                        fontWeight = if (dayIndex == todayIndex) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (dayIndex == todayIndex) colors.first()
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        repeat(7 - week.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            OutlinedButton(
+                onClick = {
+                    viewModel.deleteChallenge(ch.id)
+                    onBack()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Удалить вызов")
+            }
+        }
+    }
+}
+
+@Composable
+fun InfoRow(label: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(8.dp))
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+    }
+}
