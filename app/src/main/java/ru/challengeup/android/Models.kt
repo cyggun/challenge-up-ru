@@ -10,7 +10,6 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "challenges")
@@ -19,6 +18,8 @@ data class Challenge(
     val title: String,
     val description: String,
     val durationDays: Int,
+    val category: String = "Привычка",
+    val emoji: String = "🎯",
     val startDateMillis: Long = System.currentTimeMillis(),
     val isActive: Boolean = true
 )
@@ -31,18 +32,45 @@ data class CheckIn(
     val timestamp: Long = System.currentTimeMillis()
 )
 
-object PresetChallenges {
+data class PresetChallenge(
+    val title: String,
+    val description: String,
+    val days: Int,
+    val category: String,
+    val emoji: String
+)
+
+object PresetCatalog {
+    val categories = listOf("Здоровье", "Фокус", "Дисциплина", "Мышление")
+
     val list = listOf(
-        Triple("Без сахара", "Никаких сладостей и сладких напитков 14 дней", 14),
-        Triple("Спать до полуночи", "Ложиться спать не позже 23:59 каждый день", 30),
-        Triple("Читать каждый день", "Минимум 10 страниц книги в день", 21),
-        Triple("Стакан воды утром", "Выпивать стакан воды сразу после пробуждения", 30),
-        Triple("10 000 шагов", "Проходить не менее 10 000 шагов в день", 30),
-        Triple("Без соцсетей утром", "Не открывать соцсети до 10:00", 14),
-        Triple("Растяжка 10 минут", "10 минут растяжки каждый вечер", 21),
-        Triple("Дневник благодарности", "Записывать 3 вещи, за которые благодарен", 30),
-        Triple("Без кофе после 15:00", "Кофе и энергетики только до 15:00", 14),
-        Triple("Холодный душ", "Завершать душ 30 секундами холодной воды", 21)
+        PresetChallenge("Без сахара", "Никаких сладостей и сладких напитков. Почувствуй лёгкость и контроль.", 14, "Здоровье", "🍏"),
+        PresetChallenge("Вода утром", "Выпивать стакан воды сразу после пробуждения каждый день.", 21, "Здоровье", "💧"),
+        PresetChallenge("10 000 шагов", "Проходить не менее 10 000 шагов в день на свежем воздухе.", 30, "Здоровье", "👟"),
+        PresetChallenge("Сон до полуночи", "Ложиться спать не позже 23:59 и давать организму полноценный отдых.", 30, "Здоровье", "🌙"),
+        PresetChallenge("Растяжка вечером", "10 минут спокойной растяжки перед сном для гибкости и расслабления.", 21, "Здоровье", "🤸"),
+        PresetChallenge("Холодный душ", "Завершать каждый душ 30 секундами холодной воды. Заряд бодрости!", 14, "Дисциплина", "🚿"),
+        PresetChallenge("Ранний подъём", "Вставать в одно и то же раннее время без кнопки «ещё 5 минут».", 21, "Дисциплина", "🌅"),
+        PresetChallenge("Без соцсетей утром", "Не открывать соцсети и мессенджеры до 10:00.", 14, "Фокус", "📵"),
+        PresetChallenge("Глубокая работа", "25 минут сфокусированной работы без отвлечений каждый день.", 21, "Фокус", "🧠"),
+        PresetChallenge("Чтение 10 страниц", "Минимум 10 страниц книги в день — 300 страниц за месяц.", 30, "Мышление", "📚"),
+        PresetChallenge("Дневник благодарности", "Записывать 3 вещи, за которые ты благодарен сегодня.", 21, "Мышление", "✍️"),
+        PresetChallenge("Медитация 5 минут", "5 минут тишины и наблюдения за дыханием каждый день.", 14, "Мышление", "🧘")
+    )
+}
+
+object Motivation {
+    val quotes = listOf(
+        "Маленькие шаги каждый день ведут к большим переменам.",
+        "Дисциплина — это выбор между тем, что хочется сейчас, и тем, что важно потом.",
+        "Ты не обязан быть великим, чтобы начать. Начни, чтобы стать великим.",
+        "Прогресс важнее совершенства.",
+        "Сегодняшний день — ещё один шанс укрепить свою привычку.",
+        "Не разрывай цепь: одна отметка сегодня сохраняет серию.",
+        "Твоё будущее создаётся тем, что ты делаешь сегодня.",
+        "Сложнее всего — начать. Дальше работает инерция.",
+        "Каждый отмеченный день — голос за того, кем ты хочешь стать.",
+        "Не сравнивай себя с другими. Сравнивай с собой вчерашним."
     )
 }
 
@@ -50,6 +78,9 @@ object PresetChallenges {
 interface ChallengeDao {
     @Query("SELECT * FROM challenges WHERE isActive = 1 ORDER BY startDateMillis DESC")
     fun observeActive(): Flow<List<Challenge>>
+
+    @Query("SELECT * FROM challenges WHERE isActive = 0 ORDER BY startDateMillis DESC")
+    fun observeArchived(): Flow<List<Challenge>>
 
     @Query("SELECT * FROM challenges WHERE id = :id")
     fun observeById(id: Int): Flow<Challenge?>
@@ -69,11 +100,20 @@ interface ChallengeDao {
     @Query("SELECT * FROM checkins WHERE challengeId = :id")
     suspend fun getCheckInsSync(id: Int): List<CheckIn>
 
-    @Query("UPDATE challenges SET isActive = 0 WHERE id = :id")
-    suspend fun archiveChallenge(id: Int)
+    @Query("SELECT COUNT(*) FROM checkins WHERE completed = 1")
+    fun observeTotalCompleted(): Flow<Int>
+
+    @Query("UPDATE challenges SET isActive = :active WHERE id = :id")
+    suspend fun setActive(id: Int, active: Boolean)
+
+    @Query("DELETE FROM challenges WHERE id = :id")
+    suspend fun deleteChallenge(id: Int)
+
+    @Query("DELETE FROM checkins WHERE challengeId = :id")
+    suspend fun deleteCheckIns(id: Int)
 }
 
-@Database(entities = [Challenge::class, CheckIn::class], version = 1, exportSchema = false)
+@Database(entities = [Challenge::class, CheckIn::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): ChallengeDao
 
@@ -86,19 +126,9 @@ abstract class AppDatabase : RoomDatabase() {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
-                    "challengeup.db"
-                ).addCallback(object : RoomDatabase.Callback() {
-                    override fun onCreate(db: SupportSQLiteDatabase) {
-                        super.onCreate(db)
-                        val now = System.currentTimeMillis()
-                        PresetChallenges.list.forEach { (title, desc, days) ->
-                            db.execSQL(
-                                "INSERT INTO challenges (title, description, durationDays, startDateMillis, isActive) VALUES (?, ?, ?, ?, 1)",
-                                arrayOf(title, desc, days, now)
-                            )
-                        }
-                    }
-                }).build().also { INSTANCE = it }
+                    "impulse.db"
+                ).fallbackToDestructiveMigration()
+                    .build().also { INSTANCE = it }
             }
     }
 }
