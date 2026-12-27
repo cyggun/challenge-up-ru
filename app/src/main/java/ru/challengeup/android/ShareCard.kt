@@ -5,7 +5,10 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
 import androidx.core.content.FileProvider
 import java.io.File
 
@@ -13,42 +16,77 @@ fun shareProgress(context: Context, challenge: Challenge, completed: Int) {
     val size = 1080
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
-    canvas.drawColor(Color.parseColor("#1B1B1F"))
 
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    // Градиентный фон
+    val bgPaint = Paint().apply {
+        shader = LinearGradient(
+            0f, 0f, size.toFloat(), size.toFloat(),
+            intArrayOf(
+                Color.parseColor("#5B4BFF"),
+                Color.parseColor("#7C4DFF"),
+                Color.parseColor("#FF6B6B")
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+    }
+    canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), bgPaint)
+
+    // Тёмная полупрозрачная карточка
+    val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(210, 20, 18, 32)
+    }
+    canvas.drawRoundRect(RectF(60f, 60f, size - 60f, size - 60f), 56f, 56f, cardPaint)
+
+    val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        textSize = 72f
+        textSize = 78f
         isFakeBoldText = true
     }
-    canvas.drawText(challenge.title, 80f, 160f, paint)
+    canvas.drawText("${challenge.emoji} ${challenge.title}", 120f, 200f, titlePaint)
 
-    paint.textSize = 44f
-    paint.isFakeBoldText = false
-    canvas.drawText(challenge.description.take(60), 80f, 260f, paint)
+    val descPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#D0CCE8")
+        textSize = 40f
+    }
+    canvas.drawText(challenge.description.take(44), 120f, 275f, descPaint)
 
-    paint.textSize = 150f
-    paint.isFakeBoldText = true
-    canvas.drawText("$completed/${challenge.durationDays}", 80f, 620f, paint)
+    val bigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 170f
+        isFakeBoldText = true
+    }
+    canvas.drawText("$completed/${challenge.durationDays}", 120f, 560f, bigPaint)
 
-    paint.textSize = 44f
-    paint.isFakeBoldText = false
-    canvas.drawText("дней пройдено в Challenge Up", 80f, 700f, paint)
+    val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#B8B2DC")
+        textSize = 44f
+    }
+    canvas.drawText("дней пройдено", 120f, 630f, subPaint)
 
     val progress = if (challenge.durationDays > 0)
         completed.toFloat() / challenge.durationDays else 0f
 
-    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#3A3A40")
+    val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#3A3558")
     }
-    canvas.drawRoundRect(80f, 820f, size - 80f, 860f, 20f, 20f, bgPaint)
+    canvas.drawRoundRect(RectF(120f, 720f, size - 120f, 780f), 30f, 30f, trackPaint)
 
     val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#6750A4")
+        color = Color.parseColor("#FFD166")
     }
-    val barRight = 80f + (size - 160f) * progress.coerceIn(0f, 1f)
-    canvas.drawRoundRect(80f, 820f, barRight, 860f, 20f, 20f, barPaint)
+    val right = 120f + (size - 240f) * progress.coerceIn(0f, 1f)
+    if (right > 130f) {
+        canvas.drawRoundRect(RectF(120f, 720f, right, 780f), 30f, 30f, barPaint)
+    }
 
-    val file = File(context.cacheDir, "challenge_share.png")
+    val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#9E97C4")
+        textSize = 34f
+    }
+    canvas.drawText("ИМПУЛЬС • Трекер личных вызовов", 120f, 920f, footerPaint)
+
+    val file = File(context.cacheDir, "impulse_share.png")
     file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
 
     val uri = FileProvider.getUriForFile(
