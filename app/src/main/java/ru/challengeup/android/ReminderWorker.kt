@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import java.util.Calendar
 
 class ReminderWorker(
     context: Context,
@@ -22,12 +23,15 @@ class ReminderWorker(
 
         val first = active.first()
         val done = dao.getCheckInsSync(first.id).count { it.completed }
+        val dayOfChallenge = (((System.currentTimeMillis() - first.startDateMillis) / 86400000L) + 1)
+            .toInt()
+            .coerceIn(1, first.durationDays)
 
         val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 "reminder_channel",
-                "Напоминания о челленджах",
+                "Напоминания «Импульс»",
                 NotificationManager.IMPORTANCE_DEFAULT
             )
             nm.createNotificationChannel(channel)
@@ -41,19 +45,20 @@ class ReminderWorker(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val quote = Motivation.quotes[Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % Motivation.quotes.size]
+
         val notification = NotificationCompat.Builder(applicationContext, "reminder_channel")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("Не забудь отметить прогресс")
-            .setContentText("${first.title}: $done из ${first.durationDays} дней")
+            .setContentTitle("${first.emoji} ${first.title} — день $dayOfChallenge")
+            .setContentText("$quote")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$quote\n\nПрогресс: $done из ${first.durationDays} дней."))
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build()
 
         try {
             nm.notify(1001, notification)
-        } catch (_: SecurityException) {
-            // Нет разрешения POST_NOTIFICATIONS на Android 13+
-        }
+        } catch (_: SecurityException) { }
         return Result.success()
     }
 }
