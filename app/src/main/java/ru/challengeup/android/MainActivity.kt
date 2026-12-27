@@ -173,18 +173,18 @@ fun ImpulseApp(vm: ChallengeViewModel = viewModel()) {
 
     when (val s = screen) {
         is Screen.Home -> HomeScreen(
-            viewModel = vm,
+            vm = vm,
             onOpen = { id -> screen = Screen.Detail(id) },
             onCreate = { screen = Screen.Create }
         )
         is Screen.Create -> CreateChallengeScreen(
-            viewModel = vm,
+            vm = vm,
             onBack = { screen = Screen.Home },
             onDone = { screen = Screen.Home }
         )
         is Screen.Detail -> ChallengeDetailScreen(
             challengeId = s.challengeId,
-            viewModel = vm,
+            vm = vm,
             onBack = { screen = Screen.Home },
             onShare = { ch, done -> shareProgress(context, ch, done) }
         )
@@ -193,13 +193,13 @@ fun ImpulseApp(vm: ChallengeViewModel = viewModel()) {
 
 @Composable
 fun HomeScreen(
-    viewModel: ChallengeViewModel,
+    vm: ChallengeViewModel,
     onOpen: (Int) -> Unit,
     onCreate: () -> Unit
 ) {
     var tab by remember { mutableIntStateOf(0) }
-    val active by viewModel.activeChallenges.collectAsStateWithLifecycle()
-    val totalCompleted by viewModel.totalCompleted.collectAsStateWithLifecycle()
+    val active by vm.activeChallenges.collectAsStateWithLifecycle()
+    val totalCompleted by vm.totalCompleted.collectAsStateWithLifecycle()
 
     Scaffold(
         bottomBar = {
@@ -229,7 +229,7 @@ fun HomeScreen(
         if (tab == 0) {
             MyChallengesTab(active, totalCompleted, onOpen, padding)
         } else {
-            CatalogTab(active, viewModel, padding)
+            CatalogTab(active, vm, padding)
         }
     }
 }
@@ -358,7 +358,7 @@ fun MyChallengesTab(
                 )
             }
             items(active) { ch ->
-                ActiveChallengeCard(ch, viewModel, onOpen)
+                ActiveChallengeCard(ch, vm, onOpen)
             }
         }
     }
@@ -375,10 +375,10 @@ fun StatBadge(value: String, label: String) {
 @Composable
 fun ActiveChallengeCard(
     challenge: Challenge,
-    viewModel: ChallengeViewModel,
+    vm: ChallengeViewModel,
     onOpen: (Int) -> Unit
 ) {
-    val checkIns by viewModel.observeCheckIns(challenge.id)
+    val checkIns by vm.observeCheckIns(challenge.id)
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val done = checkIns.count { it.completed }
     val progress = if (challenge.durationDays > 0)
@@ -460,7 +460,7 @@ fun ActiveChallengeCard(
                 }
                 FilledTonalButton(
                     onClick = {
-                        viewModel.toggleDay(challenge.id, todayIndex, !todayDone)
+                        vm.toggleDay(challenge.id, todayIndex, !todayDone)
                     },
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
                 ) {
@@ -480,7 +480,7 @@ fun ActiveChallengeCard(
 @Composable
 fun CatalogTab(
     active: List<Challenge>,
-    viewModel: ChallengeViewModel,
+    vm: ChallengeViewModel,
     padding: PaddingValues
 ) {
     var selectedCat by remember { mutableStateOf("Все") }
@@ -520,7 +520,7 @@ fun CatalogTab(
         items(filtered) { preset ->
             val alreadyActive = active.any { it.title == preset.title }
             PresetCard(preset, alreadyActive) {
-                if (!alreadyActive) viewModel.startFromPreset(preset)
+                if (!alreadyActive) vm.startFromPreset(preset)
             }
         }
     }
@@ -600,7 +600,7 @@ fun PresetCard(
 
 @Composable
 fun CreateChallengeScreen(
-    viewModel: ChallengeViewModel,
+    vm: ChallengeViewModel,
     onBack: () -> Unit,
     onDone: () -> Unit
 ) {
@@ -712,7 +712,7 @@ fun CreateChallengeScreen(
 
             Button(
                 onClick = {
-                    viewModel.createChallenge(title, description, days, category, emoji)
+                    vm.createChallenge(title, description, days, category, emoji)
                     onDone()
                 },
                 enabled = title.isNotBlank(),
@@ -730,13 +730,13 @@ fun CreateChallengeScreen(
 @Composable
 fun ChallengeDetailScreen(
     challengeId: Int,
-    viewModel: ChallengeViewModel,
+    vm: ChallengeViewModel,
     onBack: () -> Unit,
     onShare: (Challenge, Int) -> Unit
 ) {
-    val challenge by viewModel.observeChallenge(challengeId)
+    val challenge by vm.observeChallenge(challengeId)
         .collectAsStateWithLifecycle(initialValue = null)
-    val checkIns by viewModel.observeCheckIns(challengeId)
+    val checkIns by vm.observeCheckIns(challengeId)
         .collectAsStateWithLifecycle(initialValue = emptyList())
 
     val ch = challenge ?: return
@@ -766,13 +766,13 @@ fun ChallengeDetailScreen(
                     }
                     if (ch.isActive) {
                         IconButton(onClick = {
-                            viewModel.setActive(ch.id, false)
+                            vm.setActive(ch.id, false)
                             onBack()
                         }) {
                             Icon(Icons.Default.Archive, contentDescription = "В архив")
                         }
                     } else {
-                        IconButton(onClick = { viewModel.setActive(ch.id, true) }) {
+                        IconButton(onClick = { vm.setActive(ch.id, true) }) {
                             Icon(Icons.Default.Refresh, contentDescription = "Возобновить")
                         }
                     }
@@ -876,7 +876,7 @@ fun ChallengeDetailScreen(
 
             if (ch.isActive) {
                 Button(
-                    onClick = { viewModel.toggleDay(ch.id, todayIndex, !todayDone) },
+                    onClick = { vm.toggleDay(ch.id, todayIndex, !todayDone) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
@@ -944,7 +944,7 @@ fun ChallengeDetailScreen(
                                         }
                                     )
                                     .clickable(enabled = ch.isActive) {
-                                        viewModel.toggleDay(ch.id, dayIndex, !done)
+                                        vm.toggleDay(ch.id, dayIndex, !done)
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -977,7 +977,7 @@ fun ChallengeDetailScreen(
 
             OutlinedButton(
                 onClick = {
-                    viewModel.deleteChallenge(ch.id)
+                    vm.deleteChallenge(ch.id)
                     onBack()
                 },
                 modifier = Modifier.fillMaxWidth(),
