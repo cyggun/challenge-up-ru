@@ -1,5 +1,6 @@
 package ru.challengeup.android
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
