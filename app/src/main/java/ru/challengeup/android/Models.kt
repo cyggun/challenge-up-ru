@@ -43,6 +43,40 @@ object TimeGuard {
     }
 }
 
+object ReminderFrequency {
+    const val DAILY = "DAILY"
+    const val WEEKDAYS = "WEEKDAYS"
+    const val EVERY_2_DAYS = "EVERY_2_DAYS"
+    const val EVERY_3_DAYS = "EVERY_3_DAYS"
+    const val WEEKLY = "WEEKLY"
+
+    val options = listOf(
+        DAILY to "Ежедневно",
+        WEEKDAYS to "По будням",
+        EVERY_2_DAYS to "Через день",
+        EVERY_3_DAYS to "Каждые 3 дня",
+        WEEKLY to "Раз в неделю"
+    )
+
+    fun label(code: String): String =
+        options.firstOrNull { it.first == code }?.second ?: "Ежедневно"
+
+    fun shouldNotifyToday(code: String, startDateMillis: Long, todayEpochDay: Long): Boolean {
+        val startDay = DateHelper.millisToEpochDay(startDateMillis)
+        val diff = (todayEpochDay - startDay).coerceAtLeast(0L).toInt()
+        return when (code) {
+            WEEKDAYS -> {
+                val dow = LocalDate.ofEpochDay(todayEpochDay).dayOfWeek.value
+                dow in 1..5
+            }
+            EVERY_2_DAYS -> diff % 2 == 0
+            EVERY_3_DAYS -> diff % 3 == 0
+            WEEKLY -> diff % 7 == 0
+            else -> true
+        }
+    }
+}
+
 @Entity(tableName = "challenges")
 data class Challenge(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
@@ -52,7 +86,11 @@ data class Challenge(
     val category: String = "Привычка",
     val emoji: String = "🎯",
     val startDateMillis: Long = System.currentTimeMillis(),
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val reminderEnabled: Boolean = false,
+    val reminderHour: Int = 20,
+    val reminderMinute: Int = 0,
+    val reminderFrequency: String = ReminderFrequency.DAILY
 )
 
 @Entity(tableName = "checkins", primaryKeys = ["challengeId", "dayIndex"])
@@ -382,7 +420,7 @@ interface ChallengeDao {
     suspend fun insertAllCheckIns(list: List<CheckIn>)
 }
 
-@Database(entities = [Challenge::class, CheckIn::class], version = 3, exportSchema = false)
+@Database(entities = [Challenge::class, CheckIn::class], version = 4, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): ChallengeDao
 
@@ -396,13 +434,22 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE challenges ADD COLUMN reminderEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE challenges ADD COLUMN reminderHour INTEGER NOT NULL DEFAULT 20")
+                db.execSQL("ALTER TABLE challenges ADD COLUMN reminderMinute INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE challenges ADD COLUMN reminderFrequency TEXT NOT NULL DEFAULT 'DAILY'")
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "impulse.db"
-                ).addMigrations(MIGRATION_2_3)
+                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration()
                     .build().also { INSTANCE = it }
             }
