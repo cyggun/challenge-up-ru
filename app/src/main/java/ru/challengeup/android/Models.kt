@@ -23,6 +23,26 @@ const val XP_PER_DAY = 10
 const val XP_PER_FINISHED_CHALLENGE = 50
 const val XP_PER_LEVEL = 100
 
+object TimeGuard {
+    private const val PREFS_NAME = "impulse_time_guard"
+    private const val KEY_MAX_EPOCH_DAY = "max_epoch_day"
+
+    @Volatile
+    var effectiveTodayEpochDay: Long = LocalDate.now().toEpochDay()
+        private set
+
+    fun refresh(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val stored = prefs.getLong(KEY_MAX_EPOCH_DAY, 0L)
+        val realToday = LocalDate.now().toEpochDay()
+        val effective = if (stored > realToday) stored else realToday
+        if (effective != stored) {
+            prefs.edit().putLong(KEY_MAX_EPOCH_DAY, effective).apply()
+        }
+        effectiveTodayEpochDay = effective
+    }
+}
+
 @Entity(tableName = "challenges")
 data class Challenge(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
@@ -62,6 +82,10 @@ data class ChallengeWithStats(
     val todayIndex: Int,
     val todayDone: Boolean,
     val todaySkipped: Boolean,
+    val yesterdayIndex: Int,
+    val yesterdayDone: Boolean,
+    val yesterdaySkipped: Boolean,
+    val yesterdayMissed: Boolean,
     val isFinished: Boolean
 )
 
@@ -84,7 +108,7 @@ data class Achievement(
 )
 
 object DateHelper {
-    fun todayEpochDay(): Long = LocalDate.now().toEpochDay()
+    fun todayEpochDay(): Long = TimeGuard.effectiveTodayEpochDay
 
     fun millisToEpochDay(millis: Long): Long =
         Instant.ofEpochMilli(millis)
@@ -93,7 +117,7 @@ object DateHelper {
             .toEpochDay()
 
     fun startOfTodayMillis(): Long =
-        LocalDate.now()
+        LocalDate.ofEpochDay(todayEpochDay())
             .atStartOfDay(ZoneId.systemDefault())
             .toInstant()
             .toEpochMilli()
@@ -123,7 +147,7 @@ object DateHelper {
                 streak++
                 cursor--
             } else if (skippedSet.contains(cursor)) {
-                cursor-- // заморозка не рвёт серию, но и не добавляет день
+                cursor--
             } else {
                 break
             }
@@ -142,7 +166,7 @@ object DateHelper {
         for (i in 0 until durationDays) {
             when {
                 completedSet.contains(i) -> current++
-                skippedSet.contains(i) -> { /* нейтральный мост */ }
+                skippedSet.contains(i) -> { }
                 else -> {
                     if (current > best) best = current
                     current = 0
@@ -161,6 +185,8 @@ object DateHelper {
             .toSet()
 
         val todayIdx = todayIndex(challenge.startDateMillis, challenge.durationDays)
+        val yesterdayIdx = todayIdx - 1
+
         val completed = completedSet.size.coerceAtMost(challenge.durationDays)
         val skippedCount = skippedSet.size
         val freezesLeft = (MAX_FREEZES_PER_CHALLENGE - skippedCount).coerceAtLeast(0)
@@ -168,6 +194,9 @@ object DateHelper {
         val best = calculateBestStreak(completedSet, skippedSet, challenge.durationDays)
         val todayDone = completedSet.contains(todayIdx)
         val todaySkipped = skippedSet.contains(todayIdx)
+        val yDone = yesterdayIdx >= 0 && completedSet.contains(yesterdayIdx)
+        val ySkipped = yesterdayIdx >= 0 && skippedSet.contains(yesterdayIdx)
+        val yMissed = yesterdayIdx >= 0 && !yDone && !ySkipped
         val finished = challenge.durationDays > 0 && completedSet.size >= challenge.durationDays
 
         return ChallengeWithStats(
@@ -180,6 +209,10 @@ object DateHelper {
             todayIndex = todayIdx,
             todayDone = todayDone,
             todaySkipped = todaySkipped,
+            yesterdayIndex = yesterdayIdx,
+            yesterdayDone = yDone,
+            yesterdaySkipped = ySkipped,
+            yesterdayMissed = yMissed,
             isFinished = finished
         )
     }
@@ -215,7 +248,9 @@ object DateHelper {
             if (stats.isFinished) finishedCount++
         }
 
-        val activeCount = allChallenges.count { it.isActive && !buildStats(it, grouped[it.id].orEmpty()).isFinished }
+        val activeCount = allChallenges.count {
+            it.isActive && !buildStats(it, grouped[it.id].orEmpty()).isFinished
+        }
         val totalChallenges = allChallenges.size
         val usedFreeze = allCheckIns.any { it.skipped && !it.completed }
         val earlyBird = completedCheckIns.any { hourOfDay(it.timestamp) < 8 }
