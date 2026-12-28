@@ -6,7 +6,7 @@ import org.json.JSONObject
 object BackupHelper {
     fun toJson(challenges: List<Challenge>, checkIns: List<CheckIn>): String {
         val root = JSONObject()
-        root.put("app", "Impulse")
+        root.put("app", "Againly")
         root.put("version", 1)
         root.put("exportedAt", System.currentTimeMillis())
 
