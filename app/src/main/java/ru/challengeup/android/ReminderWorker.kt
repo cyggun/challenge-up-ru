@@ -20,13 +20,40 @@ class ReminderWorker(
         TimeGuard.refresh(applicationContext)
 
         val dao = AppDatabase.get(applicationContext).dao()
-        val active = dao.getActiveSync()
-        if (active.isEmpty()) return Result.success()
+        val challengeId = inputData.getInt("challenge_id", -1)
+        val forceTest = inputData.getBoolean("force_test", false)
 
-        val first = active.first()
-        val checkIns = dao.getCheckInsSync(first.id)
-        val stats = DateHelper.buildStats(first, checkIns)
-        val dayNumber = stats.todayIndex + 1
+        val ch: Challenge = if (forceTest) {
+            dao.getActiveSync().firstOrNull() ?: Challenge(
+                id = -1,
+                title = "Пример вызова",
+                description = "Так будет выглядеть напоминание",
+                durationDays = 21,
+                emoji = "🎯"
+            )
+        } else {
+            dao.getByIdSync(challengeId) ?: return Result.success()
+        }
+
+        if (!forceTest) {
+            if (!ch.isActive || !ch.reminderEnabled) return Result.success()
+        }
+
+        val checkIns = if (ch.id > 0) dao.getCheckInsSync(ch.id) else emptyList()
+        val stats = DateHelper.buildStats(ch, checkIns)
+
+        if (!forceTest) {
+            if (stats.isFinished) return Result.success()
+            if (stats.todayDone || stats.todaySkipped) return Result.success()
+            if (!ReminderFrequency.shouldNotifyToday(
+                    ch.reminderFrequency,
+                    ch.startDateMillis,
+                    DateHelper.todayEpochDay()
+                )
+            ) return Result.success()
+        }
+
+        val dayNumber = (stats.todayIndex + 1).coerceAtLeast(1)
 
         val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -38,10 +65,13 @@ class ReminderWorker(
             nm.createNotificationChannel(channel)
         }
 
-        val intent = Intent(applicationContext, MainActivity::class.java)
+        val intent = Intent(applicationContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (ch.id > 0) putExtra("open_challenge_id", ch.id)
+        }
         val pi = PendingIntent.getActivity(
             applicationContext,
-            0,
+            if (ch.id > 0) ch.id else 999,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -50,34 +80,51 @@ class ReminderWorker(
             Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % Motivation.quotes.size
         ]
 
-        val title = if (stats.todayDone) {
-            "Againly · ${first.emoji} ${first.title} — сегодня отмечено ✓"
+        val title = if (forceTest) {
+            "Againly · Тест уведомления"
+        } else if (stats.todayDone) {
+            "Againly · ${ch.emoji} ${ch.title} — сегодня отмечено ✓"
         } else {
-            "Againly · ${first.emoji} ${first.title} — день $dayNumber"
+            "Againly · ${ch.emoji} ${ch.title} — день $dayNumber"
         }
 
+        val freqLabel = ReminderFrequency.label(ch.reminderFrequency)
         val body = buildString {
             append(quote)
-            append("\n\nПрогресс: ${stats.completedDays} из ${first.durationDays} дней.")
-            if (stats.currentStreak > 0) {
-                append(" Серия: ${stats.currentStreak} 🔥")
-            }
-            if (!stats.todayDone) {
-                append("\nНе забудь отметить сегодняшний день в Againly.")
+            if (ch.id > 0) {
+                append("\n\nПрогресс: ${stats.completedDays} из ${ch.durationDays} дней.")
+                if (stats.currentStreak > 0) append(" Серия: ${stats.currentStreak} 🔥")
+                append("\nПериодичность: $freqLabel")
+            } else {
+                append("\n\nЭто тестовое уведомление Againly.")
             }
         }
 
-        val notification = NotificationCompat.Builder(applicationContext, "reminder_channel")
+        val builder = NotificationCompat.Builder(applicationContext, "reminder_channel")
             .setSmallIcon(R.drawable.ic_stat_impulse)
             .setContentTitle(title)
             .setContentText(quote)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(pi)
             .setAutoCancel(true)
-            .build()
+
+        if (ch.id > 0 && !stats.isFinished && !stats.todayDone) {
+            val actionIntent = Intent(applicationContext, TodayCheckReceiver::class.java).apply {
+                putExtra("challenge_id", ch.id)
+            }
+            val actionPi = PendingIntent.getBroadcast(
+                applicationContext,
+                2000 + ch.id,
+                actionIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(R.drawable.ic_stat_impulse, "✓ Отметить сегодня", actionPi)
+        }
+
+        val notificationId = if (forceTest) 1999 else (2000 + ch.id)
 
         try {
-            nm.notify(1001, notification)
+            nm.notify(notificationId, builder.build())
         } catch (_: SecurityException) { }
 
         return Result.success()
