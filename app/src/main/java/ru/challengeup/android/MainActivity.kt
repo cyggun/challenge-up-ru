@@ -151,9 +151,21 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import nl.dionsegijn.konfetti.compose.KonfettiView
+import nl.dionsegijn.konfetti.compose.OnParticleSystemUpdateListener
+import nl.dionsegijn.konfetti.models.Position
+import nl.dionsegijn.konfetti.models.Shape
+import nl.dionsegijn.konfetti.models.Size
+import nl.dionsegijn.konfetti.models.emitter.DurationEmitter
+import nl.dionsegijn.konfetti.models.emitter.Emit
+import nl.dionsegijn.konfetti.models.emitter.Rate
+import nl.dionsegijn.konfetti.models.emitter.emission
+import nl.dionsegijn.konfetti.models.emitter.emissionRate
+import nl.dionsegijn.konfetti.models.emitter.emitter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 fun getColorFromHex(hex: String, defaultColors: List<Color>): Color {
     if (hex.isBlank()) return defaultColors.first()
@@ -734,7 +746,7 @@ fun SettingsScreen(
                             Text("Показать онбординг Againly снова")
                         }
                         Text(
-                            "Againly • версия 4.5",
+                            "Againly • версия 4.6",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1863,519 +1875,450 @@ fun ChallengeDetailScreen(
         wasFinished = stats.isFinished
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(ch.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
-                    }
-                },
-                actions = {
-                    if (ch.isActive) {
-                        IconButton(onClick = onEdit) {
-                            Icon(Icons.Default.Edit, contentDescription = "Редактировать")
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(ch.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                        }
+                    },
+                    actions = {
+                        if (ch.isActive) {
+                            IconButton(onClick = onEdit) {
+                                Icon(Icons.Default.Edit, contentDescription = "Редактировать")
+                            }
+                        }
+                        IconButton(onClick = { showShareChooser = true }) {
+                            Icon(Icons.Default.Share, contentDescription = "Поделиться")
+                        }
+                        if (ch.isActive) {
+                            IconButton(onClick = {
+                                vm.setActive(ch.id, false)
+                                onBack()
+                            }) {
+                                Icon(Icons.Default.Archive, contentDescription = "В архив")
+                            }
+                        } else {
+                            IconButton(onClick = { vm.setActive(ch.id, true) }) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Возобновить")
+                            }
                         }
                     }
-                    IconButton(onClick = { showShareChooser = true }) {
-                        Icon(Icons.Default.Share, contentDescription = "Поделиться")
-                    }
-                    if (ch.isActive) {
-                        IconButton(onClick = {
-                            vm.setActive(ch.id, false)
-                            onBack()
-                        }) {
-                            Icon(Icons.Default.Archive, contentDescription = "В архив")
-                        }
-                    } else {
-                        IconButton(onClick = { vm.setActive(ch.id, true) }) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Возобновить")
-                        }
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .padding(padding)
-                .padding(16.dp)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Brush.linearGradient(colors))
-                    .padding(20.dp)
-            ) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(ch.emoji, fontSize = 34.sp)
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                ch.title,
-                                color = Color.White,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                "${ch.category} • ${ch.durationDays} дней",
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        ch.description,
-                        color = Color.White.copy(alpha = 0.92f),
-                        fontSize = 14.sp
-                    )
-                }
+                )
             }
-
-            Card(shape = RoundedCornerShape(22.dp)) {
-                Row(
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .padding(padding)
+                    .padding(16.dp)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Brush.linearGradient(colors))
+                        .padding(20.dp)
                 ) {
-                    Box(
-                        modifier = Modifier.size(110.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val stroke = Stroke(width = 14.dp.toPx(), cap = StrokeCap.Round)
-                            val inset = stroke.width / 2
-                            val arcSize = Size(size.width - stroke.width, size.height - stroke.width)
-                            drawArc(
-                                color = primaryColor.copy(alpha = 0.2f),
-                                startAngle = -90f,
-                                sweepAngle = 360f,
-                                useCenter = false,
-                                topLeft = Offset(inset, inset),
-                                size = arcSize,
-                                style = stroke
-                            )
-                            drawArc(
-                                color = primaryColor,
-                                startAngle = -90f,
-                                sweepAngle = 360f * animated,
-                                useCenter = false,
-                                topLeft = Offset(inset, inset),
-                                size = arcSize,
-                                style = stroke
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                "${(progress * 100).toInt()}%",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 22.sp
-                            )
-                            Text("${stats.completedDays}/${ch.durationDays}", fontSize = 12.sp)
-                        }
-                    }
-                    Spacer(Modifier.width(20.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        InfoRow("🔥 Серия", "${stats.currentStreak} дн.")
-                        InfoRow("🏅 Рекорд", "${stats.bestStreak} дн.")
-                        InfoRow("✅ Выполнено", "${stats.completedDays}")
-                        InfoRow("❄️ Заморозки", "${stats.freezesLeft} из $MAX_FREEZES_PER_CHALLENGE")
-                    }
-                }
-            }
-
-            if (ch.isActive) {
-                Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-                    Box(Modifier.padding(16.dp)) {
-                        ReminderConfigSection(
-                            enabled = ch.reminderEnabled,
-                            hour = ch.reminderHour,
-                            minute = ch.reminderMinute,
-                            frequency = ch.reminderFrequency,
-                            onToggle = { enabled ->
-                                vm.updateReminder(
-                                    ch.id,
-                                    enabled,
-                                    ch.reminderHour,
-                                    ch.reminderMinute,
-                                    ch.reminderFrequency
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(ch.emoji, fontSize = 34.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    ch.title,
+                                    color = Color.White,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.ExtraBold
                                 )
-                            },
-                            onTimeChange = { h, m ->
-                                vm.updateReminder(
-                                    ch.id,
-                                    true,
-                                    h,
-                                    m,
-                                    ch.reminderFrequency
-                                )
-                            },
-                            onFrequencyChange = { freq ->
-                                vm.updateReminder(
-                                    ch.id,
-                                    true,
-                                    ch.reminderHour,
-                                    ch.reminderMinute,
-                                    freq
+                                Text(
+                                    "${ch.category} • ${ch.durationDays} дней",
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontSize = 13.sp
                                 )
                             }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            ch.description,
+                            color = Color.White.copy(alpha = 0.92f),
+                            fontSize = 14.sp
                         )
                     }
                 }
-            }
 
-            if (ch.isActive) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            vm.toggleDay(ch.id, stats.todayIndex, !stats.todayDone, stats.todayIndex)
-                        },
+                Card(shape = RoundedCornerShape(22.dp)) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(56.dp)
-                            .graphicsLayer {
-                                scaleX = buttonScale
-                                scaleY = buttonScale
-                            },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = buttonColor)
+                            .padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Crossfade(targetState = stats.todayDone, label = "todayIcon") { done ->
-                            Icon(
-                                if (done) Icons.Default.CheckCircle else Icons.Default.Check,
-                                contentDescription = null
-                            )
+                        Box(
+                            modifier = Modifier.size(110.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val stroke = Stroke(width = 14.dp.toPx(), cap = StrokeCap.Round)
+                                val inset = stroke.width / 2
+                                val arcSize = Size(size.width - stroke.width, size.height - stroke.width)
+                                drawArc(
+                                    color = primaryColor.copy(alpha = 0.2f),
+                                    startAngle = -90f,
+                                    sweepAngle = 360f,
+                                    useCenter = false,
+                                    topLeft = Offset(inset, inset),
+                                    size = arcSize,
+                                    style = stroke
+                                )
+                                drawArc(
+                                    color = primaryColor,
+                                    startAngle = -90f,
+                                    sweepAngle = 360f * animated,
+                                    useCenter = false,
+                                    topLeft = Offset(inset, inset),
+                                    size = arcSize,
+                                    style = stroke
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    "${(progress * 100).toInt()}%",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 22.sp
+                                )
+                                Text("${stats.completedDays}/${ch.durationDays}", fontSize = 12.sp)
+                            }
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Crossfade(targetState = stats.todayDone, label = "todayText") { done ->
-                            Text(
-                                if (done) "Сегодня отмечено ✓ (нажмите, чтобы снять)"
-                                else "Отметить сегодня (День ${stats.todayIndex + 1})",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
+                        Spacer(Modifier.width(20.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InfoRow("🔥 Серия", "${stats.currentStreak} дн.")
+                            InfoRow("🏅 Рекорд", "${stats.bestStreak} дн.")
+                            InfoRow("✅ Выполнено", "${stats.completedDays}")
+                            InfoRow("❄️ Заморозки", "${stats.freezesLeft} из $MAX_FREEZES_PER_CHALLENGE")
+                        }
+                    }
+                }
+
+                if (ch.isActive) {
+                    Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                        Box(Modifier.padding(16.dp)) {
+                            ReminderConfigSection(
+                                enabled = ch.reminderEnabled,
+                                hour = ch.reminderHour,
+                                minute = ch.reminderMinute,
+                                frequency = ch.reminderFrequency,
+                                onToggle = { enabled ->
+                                    vm.updateReminder(
+                                        ch.id,
+                                        enabled,
+                                        ch.reminderHour,
+                                        ch.reminderMinute,
+                                        ch.reminderFrequency
+                                    )
+                                },
+                                onTimeChange = { h, m ->
+                                    vm.updateReminder(
+                                        ch.id,
+                                        true,
+                                        h,
+                                        m,
+                                        ch.reminderFrequency
+                                    )
+                                },
+                                onFrequencyChange = { freq ->
+                                    vm.updateReminder(
+                                        ch.id,
+                                        true,
+                                        ch.reminderHour,
+                                        ch.reminderMinute,
+                                        freq
+                                    )
+                                }
                             )
                         }
                     }
+                }
 
-                    AnimatedVisibility(
-                        visible = stats.yesterdayMissed,
-                        enter = expandVertically(tween(260)) + fadeIn(tween(220)),
-                        exit = shrinkVertically(tween(200)) + fadeOut(tween(160))
-                    ) {
+                if (ch.isActive) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                vm.toggleDay(ch.id, stats.todayIndex, !stats.todayDone, stats.todayIndex)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .graphicsLayer {
+                                    scaleX = buttonScale
+                                    scaleY = buttonScale
+                                },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = buttonColor)
+                        ) {
+                            Crossfade(targetState = stats.todayDone, label = "todayIcon") { done ->
+                                Icon(
+                                    if (done) Icons.Default.CheckCircle else Icons.Default.Check,
+                                    contentDescription = null
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Crossfade(targetState = stats.todayDone, label = "todayText") { done ->
+                                Text(
+                                    if (done) "Сегодня отмечено ✓ (нажмите, чтобы снять)"
+                                    else "Отметить сегодня (День ${stats.todayIndex + 1})",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = stats.yesterdayMissed,
+                            enter = expandVertically(tween(260)) + fadeIn(tween(220)),
+                            exit = shrinkVertically(tween(200)) + fadeOut(tween(160))
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    vm.toggleDay(ch.id, stats.yesterdayIndex, true, stats.todayIndex)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = YesterdayColor)
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Догнать вчера (День ${stats.yesterdayIndex + 1}) — поздняя отметка",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+
+                        val canSkipToday = stats.freezesLeft > 0 || stats.todaySkipped
                         OutlinedButton(
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                vm.toggleDay(ch.id, stats.yesterdayIndex, true, stats.todayIndex)
+                                vm.toggleSkip(ch.id, stats.todayIndex, !stats.todaySkipped, stats.todayIndex)
                             },
+                            enabled = canSkipToday,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp),
                             shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = YesterdayColor)
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = SkippedColor)
                         ) {
-                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.AcUnit, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "Догнать вчера (День ${stats.yesterdayIndex + 1}) — поздняя отметка",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp
+                                if (stats.todaySkipped) "Отменить заморозку сегодня"
+                                else "Заморозить сегодня (осталось ${stats.freezesLeft})",
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
+                }
 
-                    val canSkipToday = stats.freezesLeft > 0 || stats.todaySkipped
-                    OutlinedButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            vm.toggleSkip(ch.id, stats.todayIndex, !stats.todaySkipped, stats.todayIndex)
-                        },
-                        enabled = canSkipToday,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = SkippedColor)
+                if (stats.isFinished) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3CD)),
+                        shape = RoundedCornerShape(16.dp)
                     ) {
-                        Icon(Icons.Default.AcUnit, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            if (stats.todaySkipped) "Отменить заморозку сегодня"
-                            else "Заморозить сегодня (осталось ${stats.freezesLeft})",
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("🏆", fontSize = 28.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                "Вызов полностью пройден! Ты молодец. +$XP_PER_FINISHED_CHALLENGE XP",
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF7A5A00)
+                            )
+                        }
                     }
                 }
-            }
 
-            if (stats.isFinished) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3CD)),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("🏆", fontSize = 28.sp)
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            "Вызов полностью пройден! Ты молодец. +$XP_PER_FINISHED_CHALLENGE XP",
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF7A5A00)
-                        )
-                    }
-                }
-            }
+                Text(
+                    "Календарь дней",
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium
+                )
 
-            Text(
-                "Календарь дней",
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleMedium
-            )
+                Text(
+                    "Нажмите: сегодня или вчера — отметка. Долгое нажатие на пропущенный прошлый день — заморозка ❄️. Будущие дни закрыты.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
-            Text(
-                "Нажмите: сегодня или вчера — отметка. Долгое нажатие на пропущенный прошлый день — заморозка ❄️. Будущие дни закрыты.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (0 until ch.durationDays).toList().chunked(7).forEach { week ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            week.forEach { dayIndex ->
+                                val dayCheck = checkIns.firstOrNull { it.dayIndex == dayIndex }
+                                val dayDone = dayCheck?.completed == true
+                                val daySkipped = dayCheck?.skipped == true && !dayDone
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                (0 until ch.durationDays).toList().chunked(7).forEach { week ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        week.forEach { dayIndex ->
-                            val dayCheck = checkIns.firstOrNull { it.dayIndex == dayIndex }
-                            val dayDone = dayCheck?.completed == true
-                            val daySkipped = dayCheck?.skipped == true && !dayDone
+                                val isFuture = dayIndex > stats.todayIndex
+                                val isToday = dayIndex == stats.todayIndex
+                                val isYesterday = dayIndex == stats.yesterdayIndex
 
-                            val isFuture = dayIndex > stats.todayIndex
-                            val isToday = dayIndex == stats.todayIndex
-                            val isYesterday = dayIndex == stats.yesterdayIndex
+                                val targetBg = when {
+                                    dayDone -> primaryColor
+                                    daySkipped -> SkippedColor.copy(alpha = 0.85f)
+                                    isFuture -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                    isToday -> primaryColor.copy(alpha = 0.22f)
+                                    isYesterday && !dayDone && !daySkipped -> YesterdayColor.copy(alpha = 0.18f)
+                                    else -> MaterialTheme.colorScheme.surfaceVariant
+                                }
 
-                            val targetBg = when {
-                                dayDone -> primaryColor
-                                daySkipped -> SkippedColor.copy(alpha = 0.85f)
-                                isFuture -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                                isToday -> primaryColor.copy(alpha = 0.22f)
-                                isYesterday && !dayDone && !daySkipped -> YesterdayColor.copy(alpha = 0.18f)
-                                else -> MaterialTheme.colorScheme.surfaceVariant
-                            }
+                                val targetBorder = when {
+                                    isToday && !dayDone && !daySkipped -> primaryColor
+                                    isYesterday && !dayDone && !daySkipped -> YesterdayColor
+                                    else -> Color.Transparent
+                                }
 
-                            val targetBorder = when {
-                                isToday && !dayDone && !daySkipped -> primaryColor
-                                isYesterday && !dayDone && !daySkipped -> YesterdayColor
-                                else -> Color.Transparent
-                            }
+                                val animatedBg by animateColorAsState(
+                                    targetValue = targetBg,
+                                    animationSpec = tween(280),
+                                    label = "dayBg"
+                                )
+                                val animatedBorder by animateColorAsState(
+                                    targetValue = targetBorder,
+                                    animationSpec = tween(280),
+                                    label = "dayBorder"
+                                )
 
-                            val animatedBg by animateColorAsState(
-                                targetValue = targetBg,
-                                animationSpec = tween(280),
-                                label = "dayBg"
-                            )
-                            val animatedBorder by animateColorAsState(
-                                targetValue = targetBorder,
-                                animationSpec = tween(280),
-                                label = "dayBorder"
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        if (animatedBorder != Color.Transparent) animatedBorder
-                                        else animatedBg
-                                    )
-                                    .padding(if (animatedBorder != Color.Transparent) 2.dp else 0.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(animatedBg)
-                                    .combinedClickable(
-                                        enabled = ch.isActive,
-                                        onClick = {
-                                            when {
-                                                isFuture -> {
-                                                    Toast.makeText(context, "Будущие дни отметить нельзя", Toast.LENGTH_SHORT).show()
-                                                }
-                                                dayDone -> {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    vm.toggleDay(ch.id, dayIndex, false, stats.todayIndex)
-                                                }
-                                                daySkipped -> {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    vm.toggleSkip(ch.id, dayIndex, false, stats.todayIndex)
-                                                }
-                                                isToday || isYesterday -> {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    vm.toggleDay(ch.id, dayIndex, true, stats.todayIndex)
-                                                }
-                                                else -> {
-                                                    Toast.makeText(context, "Прошлый день: удерживайте для заморозки ❄️", Toast.LENGTH_SHORT).show()
-                                                }
-                                            }
-                                        },
-                                        onLongClick = {
-                                            when {
-                                                isFuture -> {
-                                                    Toast.makeText(context, "Будущие дни закрыты", Toast.LENGTH_SHORT).show()
-                                                }
-                                                dayDone -> {
-                                                    Toast.makeText(context, "День уже выполнен", Toast.LENGTH_SHORT).show()
-                                                }
-                                                daySkipped -> {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    vm.toggleSkip(ch.id, dayIndex, false, stats.todayIndex)
-                                                }
-                                                else -> {
-                                                    if (stats.freezesLeft > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (animatedBorder != Color.Transparent) animatedBorder
+                                            else animatedBg
+                                        )
+                                        .padding(if (animatedBorder != Color.Transparent) 2.dp else 0.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(animatedBg)
+                                        .combinedClickable(
+                                            enabled = ch.isActive,
+                                            onClick = {
+                                                when {
+                                                    isFuture -> {
+                                                        Toast.makeText(context, "Будущие дни отметить нельзя", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                    dayDone -> {
                                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        vm.toggleSkip(ch.id, dayIndex, true, stats.todayIndex)
-                                                    } else {
-                                                        Toast.makeText(context, "Заморозки закончились", Toast.LENGTH_SHORT).show()
+                                                        vm.toggleDay(ch.id, dayIndex, false, stats.todayIndex)
+                                                    }
+                                                    daySkipped -> {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        vm.toggleSkip(ch.id, dayIndex, false, stats.todayIndex)
+                                                    }
+                                                    isToday || isYesterday -> {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        vm.toggleDay(ch.id, dayIndex, true, stats.todayIndex)
+                                                    }
+                                                    else -> {
+                                                        Toast.makeText(context, "Прошлый день: удерживайте для заморозки ❄️", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            },
+                                            onLongClick = {
+                                                when {
+                                                    isFuture -> {
+                                                        Toast.makeText(context, "Будущие дни закрыты", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                    dayDone -> {
+                                                        Toast.makeText(context, "День уже выполнен", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                    daySkipped -> {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        vm.toggleSkip(ch.id, dayIndex, false, stats.todayIndex)
+                                                    }
+                                                    else -> {
+                                                        if (stats.freezesLeft > 0) {
+                                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            vm.toggleSkip(ch.id, dayIndex, true, stats.todayIndex)
+                                                        } else {
+                                                            Toast.makeText(context, "Заморозки закончились", Toast.LENGTH_SHORT).show()
+                                                        }
                                                     }
                                                 }
                                             }
-                                        }
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                when {
-                                    dayDone -> Icon(
-                                        Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    daySkipped -> Icon(
-                                        Icons.Default.AcUnit,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    isFuture -> Icon(
-                                        Icons.Default.Lock,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    else -> Text(
-                                        "${dayIndex + 1}",
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isToday || isYesterday) FontWeight.Bold else FontWeight.Normal,
-                                        color = when {
-                                            isToday -> primaryColor
-                                            isYesterday && !dayDone && !daySkipped -> YesterdayColor
-                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                    )
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    when {
+                                        dayDone -> Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        daySkipped -> Icon(
+                                            Icons.Default.AcUnit,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        isFuture -> Icon(
+                                            Icons.Default.Lock,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        else -> Text(
+                                            "${dayIndex + 1}",
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isToday || isYesterday) FontWeight.Bold else FontWeight.Normal,
+                                            color = when {
+                                                isToday -> primaryColor
+                                                isYesterday && !dayDone && !daySkipped -> YesterdayColor
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        repeat(7 - week.size) {
-                            Spacer(Modifier.weight(1f))
+                            repeat(7 - week.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
-            }
 
-            Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(8.dp))
 
-            OutlinedButton(
-                onClick = { showDeleteConfirm = true },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-            ) {
-                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Удалить вызов")
+                OutlinedButton(
+                    onClick = { showDeleteConfirm = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Удалить вызов")
+                }
             }
         }
-    }
 
-    if (showShareChooser) {
-        AlertDialog(
-            onDismissRequest = { showShareChooser = false },
-            title = { Text("Формат карточки") },
-            text = { Text("Выберите, какую карточку прогресса сгенерировать для отправки:") },
-            confirmButton = {
-                TextButton(onClick = {
-                    showShareChooser = false
-                    onShare(ch, stats.completedDays, false)
-                }) {
-                    Text("Квадрат 1:1")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showShareChooser = false
-                    onShare(ch, stats.completedDays, true)
-                }) {
-                    Text("Сторис 9:16")
-                }
-            }
-        )
-    }
-
-    if (showDeleteConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Удалить вызов?") },
-            text = { Text("Весь прогресс по этому вызову будет удалён безвозвратно.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirm = false
-                        vm.deleteChallenge(ch.id)
-                        onBack()
-                    }
-                ) {
-                    Text("Удалить", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Отмена")
-                }
-            }
-        )
-    }
-
-    if (showFinishDialog) {
-        AlertDialog(
-            onDismissRequest = { showFinishDialog = false },
-            icon = { Text("🎉🏆🎉", fontSize = 34.sp) },
-            title = { Text("Вызов пройден!", fontWeight = FontWeight.ExtraBold) },
-            text = {
-                Text(
-                    "Ты дошёл до конца «${ch.title}»!\n" +
-                        "Отметок: ${stats.completedDays} из ${ch.durationDays}\n" +
-                        "Лучшая серия: ${stats.bestStreak} дн.\n" +
-                        "Бонус: +$XP_PER_FINISHED_CHALLENGE XP"
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showFinishDialog = false }) {
-                    Text("Супер! 🚀")
-                }
-            }
-        )
-    }
-}
-
-@Composable
-fun InfoRow(label: String, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(8.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-    }
-}
+        if (showShareChooser) {
+            AlertDialog(
+                onDismissRequest = { showShareChooser = false },
+                title = { Text("Формат карточки") },
+                text = { Text("Выберите, какую карточку прогресса сгенерировать для отправки:") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showShareChooser = fals
