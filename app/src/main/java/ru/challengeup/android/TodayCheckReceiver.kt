@@ -1,5 +1,6 @@
 package ru.challengeup.android
 
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -34,6 +35,8 @@ class TodayCheckReceiver : BroadcastReceiver() {
                             )
                         )
                     }
+                    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    nm.cancel(2000 + ch.id)
                 }
                 ProgressWidgetProvider.updateAll(context)
             } finally {
