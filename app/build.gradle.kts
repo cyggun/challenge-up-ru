@@ -12,13 +12,34 @@ android {
         applicationId = "ru.challengeup.android"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 4
+        versionName = "3.0"
+    }
+
+    val releaseKeystore = rootProject.file("app/impulse.jks")
+
+    signingConfigs {
+        if (releaseKeystore.exists()) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "impulse123"
+                keyAlias = System.getenv("KEY_ALIAS") ?: "impulse"
+                keyPassword = System.getenv("KEY_PASSWORD") ?: "impulse123"
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (releaseKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+        debug {
+            if (releaseKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {
