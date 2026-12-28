@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalAnimationApi::class)
 
 package ru.challengeup.android
 
@@ -14,8 +14,27 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -37,6 +56,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.animateItemPlacement
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -257,44 +277,59 @@ fun AgainlyApp(
         return
     }
 
-    when (val s = screen) {
-        is Screen.Home -> HomeScreen(
-            vm = vm,
-            onOpen = { id -> screen = Screen.Detail(id) },
-            onCreate = { screen = Screen.Create },
-            onSettings = { screen = Screen.Settings }
-        )
-        is Screen.Create -> CreateChallengeScreen(
-            vm = vm,
-            onBack = { screen = Screen.Home },
-            onDone = { screen = Screen.Home },
-            editId = null
-        )
-        is Screen.Edit -> CreateChallengeScreen(
-            vm = vm,
-            onBack = { screen = Screen.Detail(s.challengeId) },
-            onDone = { screen = Screen.Detail(s.challengeId) },
-            editId = s.challengeId
-        )
-        is Screen.Detail -> ChallengeDetailScreen(
-            challengeId = s.challengeId,
-            vm = vm,
-            onBack = { screen = Screen.Home },
-            onEdit = { screen = Screen.Edit(s.challengeId) },
-            onShare = { ch, done, stories ->
-                if (stories) shareProgressStories(context, ch, done)
-                else shareProgress(context, ch, done)
+    AnimatedContent(
+        targetState = screen,
+        transitionSpec = {
+            val goingHome = targetState is Screen.Home
+            if (goingHome) {
+                (slideInHorizontally(tween(260)) { -it / 3 } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(180)))
+            } else {
+                (slideInHorizontally(tween(260)) { it / 3 } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(tween(220)) { -it / 3 } + fadeOut(tween(180)))
             }
-        )
-        is Screen.Settings -> SettingsScreen(
-            vm = vm,
-            onBack = { screen = Screen.Home },
-            onResetOnboarding = {
-                ReminderScheduler.resetOnboarding(context)
-                onboardingDone = false
-                screen = Screen.Home
-            }
-        )
+        },
+        label = "screen"
+    ) { s ->
+        when (s) {
+            is Screen.Home -> HomeScreen(
+                vm = vm,
+                onOpen = { id -> screen = Screen.Detail(id) },
+                onCreate = { screen = Screen.Create },
+                onSettings = { screen = Screen.Settings }
+            )
+            is Screen.Create -> CreateChallengeScreen(
+                vm = vm,
+                onBack = { screen = Screen.Home },
+                onDone = { screen = Screen.Home },
+                editId = null
+            )
+            is Screen.Edit -> CreateChallengeScreen(
+                vm = vm,
+                onBack = { screen = Screen.Detail(s.challengeId) },
+                onDone = { screen = Screen.Detail(s.challengeId) },
+                editId = s.challengeId
+            )
+            is Screen.Detail -> ChallengeDetailScreen(
+                challengeId = s.challengeId,
+                vm = vm,
+                onBack = { screen = Screen.Home },
+                onEdit = { screen = Screen.Edit(s.challengeId) },
+                onShare = { ch, done, stories ->
+                    if (stories) shareProgressStories(context, ch, done)
+                    else shareProgress(context, ch, done)
+                }
+            )
+            is Screen.Settings -> SettingsScreen(
+                vm = vm,
+                onBack = { screen = Screen.Home },
+                onResetOnboarding = {
+                    ReminderScheduler.resetOnboarding(context)
+                    onboardingDone = false
+                    screen = Screen.Home
+                }
+            )
+        }
     }
 }
 
@@ -306,7 +341,6 @@ fun OnboardingScreen(onFinish: () -> Unit) {
         Triple("✅", "Честная отметка каждый день", "Отмечай сегодняшний день после выполнения действия. Можно догнать вчера, а пропуск закрывается заморозкой ❄️ — будущие дни недоступны."),
         Triple("🏆", "Серии, XP и награды", "Следи за огнём серии, собирай достижения, повышай уровень и отмечай прогресс прямо с виджета на рабочем столе.")
     )
-    val current = pages[page]
 
     Scaffold(
         bottomBar = {
@@ -322,14 +356,21 @@ fun OnboardingScreen(onFinish: () -> Unit) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pages.indices.forEach { i ->
+                        val dotSize by animateDpAsState(
+                            targetValue = if (i == page) 10.dp else 8.dp,
+                            animationSpec = spring(dampingRatio = 0.5f, stiffness = 500f),
+                            label = "dotSize"
+                        )
+                        val dotColor by animateColorAsState(
+                            targetValue = if (i == page) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceVariant,
+                            label = "dotColor"
+                        )
                         Box(
                             modifier = Modifier
-                                .size(if (i == page) 10.dp else 8.dp)
+                                .size(dotSize)
                                 .clip(CircleShape)
-                                .background(
-                                    if (i == page) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surfaceVariant
-                                )
+                                .background(dotColor)
                         )
                     }
                 }
@@ -341,29 +382,41 @@ fun OnboardingScreen(onFinish: () -> Unit) {
             }
         }
     ) { padding ->
-        Column(
+        AnimatedContent(
+            targetState = page,
+            transitionSpec = {
+                (slideInHorizontally(tween(280)) { it } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(tween(240)) { -it } + fadeOut(tween(180)))
+            },
+            label = "onboardingPage",
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .padding(28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(current.first, fontSize = 96.sp)
-            Spacer(Modifier.height(24.dp))
-            Text(
-                current.second,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.ExtraBold,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(16.dp))
-            Text(
-                current.third,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
+        ) { p ->
+            val current = pages[p]
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(current.first, fontSize = 96.sp)
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    current.second,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    current.third,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
@@ -401,45 +454,51 @@ fun ReminderConfigSection(
             Switch(checked = enabled, onCheckedChange = onToggle)
         }
 
-        if (enabled) {
-            OutlinedButton(
-                onClick = {
-                    TimePickerDialog(
-                        context,
-                        { _, h, m -> onTimeChange(h, m) },
-                        hour,
-                        minute,
-                        true
-                    ).show()
-                },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Время напоминания: ${String.format(Locale.US, "%02d:%02d", hour, minute)}",
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            Text(
-                "Периодичность",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ReminderFrequency.options.forEach { (code, label) ->
-                    FilterChip(
-                        selected = frequency == code,
-                        onClick = { onFrequencyChange(code) },
-                        label = { Text(label) }
+        AnimatedVisibility(
+            visible = enabled,
+            enter = expandVertically(tween(260)) + fadeIn(tween(220)),
+            exit = shrinkVertically(tween(220)) + fadeOut(tween(160))
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        TimePickerDialog(
+                            context,
+                            { _, h, m -> onTimeChange(h, m) },
+                            hour,
+                            minute,
+                            true
+                        ).show()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Время напоминания: ${String.format(Locale.US, "%02d:%02d", hour, minute)}",
+                        fontWeight = FontWeight.SemiBold
                     )
+                }
+
+                Text(
+                    "Периодичность",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ReminderFrequency.options.forEach { (code, label) ->
+                        FilterChip(
+                            selected = frequency == code,
+                            onClick = { onFrequencyChange(code) },
+                            label = { Text(label) }
+                        )
+                    }
                 }
             }
         }
@@ -454,6 +513,9 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var visible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { visible = true }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -514,81 +576,99 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Card(shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Notifications, contentDescription = null)
-                        Spacer(Modifier.width(10.dp))
-                        Text("Напоминания по вызовам", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    }
-                    Text(
-                        "Каждый вызов настраивается отдельно: откройте вызов, включите тумблер «Напоминать о вызове», выберите время и периодичность.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            ReminderScheduler.triggerTestNow(context)
-                            Toast.makeText(context, "Тестовое уведомление отправлено", Toast.LENGTH_SHORT).show()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Отправить тестовое уведомление")
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(tween(350, delayMillis = 0)) +
+                    slideInVertically(tween(350, delayMillis = 0)) { it / 6 }
+            ) {
+                Card(shape = RoundedCornerShape(20.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Notifications, contentDescription = null)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Напоминания по вызовам", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                        }
+                        Text(
+                            "Каждый вызов настраивается отдельно: откройте вызов, включите тумблер «Напоминать о вызове», выберите время и периодичность.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                ReminderScheduler.triggerTestNow(context)
+                                Toast.makeText(context, "Тестовое уведомление отправлено", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Отправить тестовое уведомление")
+                        }
                     }
                 }
             }
 
-            Card(shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.FileDownload, contentDescription = null)
-                        Spacer(Modifier.width(10.dp))
-                        Text("Резервная копия", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(tween(350, delayMillis = 100)) +
+                    slideInVertically(tween(350, delayMillis = 100)) { it / 6 }
+            ) {
+                Card(shape = RoundedCornerShape(20.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.FileDownload, contentDescription = null)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Резервная копия", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                        }
+                        Text(
+                            "Сохраните все вызовы и отметки Againly в JSON-файл или восстановите из копии.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = { exportLauncher.launch("againly_backup.json") },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Экспорт")
+                            }
+                            OutlinedButton(
+                                onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Импорт")
+                            }
+                        }
                     }
-                    Text(
-                        "Сохраните все вызовы и отметки Againly в JSON-файл или восстановите из копии.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = { exportLauncher.launch("againly_backup.json") },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Экспорт")
+                }
+            }
+
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(tween(350, delayMillis = 200)) +
+                    slideInVertically(tween(350, delayMillis = 200)) { it / 6 }
+            ) {
+                Card(shape = RoundedCornerShape(20.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.School, contentDescription = null)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Обучение и прочее", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                         }
                         OutlinedButton(
-                            onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                            modifier = Modifier.weight(1f)
+                            onClick = onResetOnboarding,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Импорт")
+                            Text("Показать онбординг Againly снова")
                         }
+                        Text(
+                            "Againly • версия 4.3",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                }
-            }
-
-            Card(shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.School, contentDescription = null)
-                        Spacer(Modifier.width(10.dp))
-                        Text("Обучение и прочее", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    }
-                    OutlinedButton(
-                        onClick = onResetOnboarding,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Показать онбординг Againly снова")
-                    }
-                    Text(
-                        "Againly • версия 4.2",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }
@@ -654,7 +734,11 @@ fun HomeScreen(
             }
         },
         floatingActionButton = {
-            if (tab != 2) {
+            AnimatedVisibility(
+                visible = tab != 2,
+                enter = scaleIn(tween(220)) + fadeIn(tween(220)),
+                exit = scaleOut(tween(180)) + fadeOut(tween(160))
+            ) {
                 ExtendedFloatingActionButton(
                     onClick = onCreate,
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
@@ -663,23 +747,34 @@ fun HomeScreen(
             }
         }
     ) { padding ->
-        when (tab) {
-            0 -> MyChallengesTab(
-                activeStats = activeStats,
-                archivedStats = archivedStats,
-                totalCompleted = totalCompleted,
-                level = level,
-                onOpen = onOpen,
-                onSettings = onSettings,
-                padding = padding
-            )
-            1 -> CatalogTab(activeStats = activeStats, vm = vm, padding = padding)
-            else -> AchievementsTab(
-                level = level,
-                achievements = achievements,
-                onSettings = onSettings,
-                padding = padding
-            )
+        AnimatedContent(
+            targetState = tab,
+            transitionSpec = {
+                val forward = targetState > initialState
+                (fadeIn(tween(240)) + slideInHorizontally(tween(240)) { if (forward) it / 5 else -it / 5 }) togetherWith
+                    (fadeOut(tween(180)) + slideOutHorizontally(tween(180)) { if (forward) -it / 5 else it / 5 })
+            },
+            label = "tabs",
+            modifier = Modifier.fillMaxSize()
+        ) { t ->
+            when (t) {
+                0 -> MyChallengesTab(
+                    activeStats = activeStats,
+                    archivedStats = archivedStats,
+                    totalCompleted = totalCompleted,
+                    level = level,
+                    onOpen = onOpen,
+                    onSettings = onSettings,
+                    padding = padding
+                )
+                1 -> CatalogTab(activeStats = activeStats, vm = vm, padding = padding)
+                else -> AchievementsTab(
+                    level = level,
+                    achievements = achievements,
+                    onSettings = onSettings,
+                    padding = padding
+                )
+            }
         }
     }
 }
@@ -712,6 +807,11 @@ fun MyChallengesTab(
     val quote = remember {
         Motivation.quotes[((System.currentTimeMillis() / 86400000L) % Motivation.quotes.size).toInt()]
     }
+    val animatedLevelProgress by animateFloatAsState(
+        targetValue = level.progress,
+        animationSpec = tween(700),
+        label = "levelProgress"
+    )
 
     LazyColumn(
         contentPadding = PaddingValues(
@@ -780,7 +880,7 @@ fun MyChallengesTab(
                     }
                     Spacer(Modifier.height(8.dp))
                     LinearProgressIndicator(
-                        progress = { level.progress },
+                        progress = { animatedLevelProgress },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(8.dp)
@@ -801,9 +901,9 @@ fun MyChallengesTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        StatBadge("${running.size}", "активных")
-                        StatBadge("$totalCompleted", "отметок")
-                        StatBadge("${running.maxOfOrNull { it.currentStreak } ?: 0}", "макс. серия")
+                        StatBadge(running.size, "активных")
+                        StatBadge(totalCompleted, "отметок")
+                        StatBadge(running.maxOfOrNull { it.currentStreak } ?: 0, "макс. серия")
                     }
                 }
             }
@@ -897,16 +997,25 @@ fun MyChallengesTab(
             }
         } else {
             items(shown, key = { it.challenge.id }) { stat ->
-                ActiveChallengeCard(stat, onOpen)
+                ActiveChallengeCard(
+                    stat = stat,
+                    onOpen = onOpen,
+                    modifier = Modifier.animateItemPlacement()
+                )
             }
         }
     }
 }
 
 @Composable
-fun StatBadge(value: String, label: String) {
+fun StatBadge(value: Int, label: String) {
+    val animated by animateIntAsState(
+        targetValue = value,
+        animationSpec = tween(500),
+        label = "statValue"
+    )
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+        Text("$animated", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
         Text(label, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
     }
 }
@@ -914,7 +1023,8 @@ fun StatBadge(value: String, label: String) {
 @Composable
 fun ActiveChallengeCard(
     stat: ChallengeWithStats,
-    onOpen: (Int) -> Unit
+    onOpen: (Int) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val ch = stat.challenge
     val progress = if (ch.durationDays > 0)
@@ -925,7 +1035,9 @@ fun ActiveChallengeCard(
     Card(
         onClick = { onOpen(ch.id) },
         shape = RoundedCornerShape(22.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(Modifier.padding(16.dp)) {
@@ -1072,11 +1184,14 @@ fun CatalogTab(
         item {
             LazyRowChips(cats, selectedCat) { selectedCat = it }
         }
-        items(filtered) { preset ->
+        items(filtered, key = { it.title }) { preset ->
             val alreadyActive = activeStats.any { it.challenge.title == preset.title && it.challenge.isActive }
-            PresetCard(preset, alreadyActive) {
-                if (!alreadyActive) vm.startFromPreset(preset)
-            }
+            PresetCard(
+                preset = preset,
+                alreadyActive = alreadyActive,
+                onStart = { if (!alreadyActive) vm.startFromPreset(preset) },
+                modifier = Modifier.animateItemPlacement()
+            )
         }
     }
 }
@@ -1089,6 +1204,11 @@ fun AchievementsTab(
     padding: PaddingValues
 ) {
     val unlockedCount = achievements.count { it.unlocked }
+    val animatedLevelProgress by animateFloatAsState(
+        targetValue = level.progress,
+        animationSpec = tween(700),
+        label = "achLevelProgress"
+    )
 
     LazyColumn(
         contentPadding = PaddingValues(
@@ -1160,7 +1280,7 @@ fun AchievementsTab(
                     }
                     Spacer(Modifier.height(12.dp))
                     LinearProgressIndicator(
-                        progress = { level.progress },
+                        progress = { animatedLevelProgress },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(10.dp)
@@ -1177,21 +1297,37 @@ fun AchievementsTab(
         }
 
         items(achievements, key = { it.id }) { ach ->
-            AchievementCard(ach)
+            AchievementCard(
+                ach = ach,
+                modifier = Modifier.animateItemPlacement()
+            )
         }
     }
 }
 
 @Composable
-fun AchievementCard(ach: Achievement) {
+fun AchievementCard(
+    ach: Achievement,
+    modifier: Modifier = Modifier
+) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = ach.progressFraction,
+        animationSpec = tween(600),
+        label = "achievementProgress"
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (ach.unlocked)
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        label = "achievementBg"
+    )
+
     Card(
         shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (ach.unlocked)
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-        )
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(),
+        colors = CardDefaults.cardColors(containerColor = bgColor)
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -1239,7 +1375,7 @@ fun AchievementCard(ach: Achievement) {
                 if (!ach.unlocked) {
                     Spacer(Modifier.height(6.dp))
                     LinearProgressIndicator(
-                        progress = { ach.progressFraction },
+                        progress = { animatedProgress },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(5.dp)
@@ -1273,12 +1409,15 @@ fun LazyRowChips(cats: List<String>, selected: String, onSelect: (String) -> Uni
 fun PresetCard(
     preset: PresetChallenge,
     alreadyActive: Boolean,
-    onStart: () -> Unit
+    onStart: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = categoryColors(preset.category)
     Card(
         shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize()
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -1393,14 +1532,26 @@ fun CreateChallengeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 emojis.forEach { e ->
+                    val selected = emoji == e
+                    val scale by animateFloatAsState(
+                        targetValue = if (selected) 1.12f else 1f,
+                        animationSpec = spring(dampingRatio = 0.5f, stiffness = 500f),
+                        label = "emojiScale"
+                    )
+                    val bg by animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                        label = "emojiBg"
+                    )
                     Box(
                         modifier = Modifier
                             .size(46.dp)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
                             .clip(CircleShape)
-                            .background(
-                                if (emoji == e) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.surfaceVariant
-                            )
+                            .background(bg)
                             .clickable { emoji = e },
                         contentAlignment = Alignment.Center
                     ) {
@@ -1549,13 +1700,22 @@ fun ChallengeDetailScreen(
     val stats = remember(ch, checkIns) { DateHelper.buildStats(ch, checkIns) }
     val progress = if (ch.durationDays > 0)
         stats.completedDays.toFloat() / ch.durationDays else 0f
-    val animated by animateFloatAsState(targetValue = progress, label = "ring")
+    val animated by animateFloatAsState(
+        targetValue = progress,
+        animationSpec = tween(700),
+        label = "ring"
+    )
     val buttonScale by animateFloatAsState(
         targetValue = if (stats.todayDone) 0.97f else 1f,
         animationSpec = spring(dampingRatio = 0.4f, stiffness = 600f),
         label = "btnScale"
     )
     val colors = categoryColors(ch.category)
+    val buttonColor by animateColorAsState(
+        targetValue = if (stats.todayDone) colors.first().copy(alpha = 0.75f)
+        else colors.first(),
+        label = "btnColor"
+    )
 
     LaunchedEffect(stats.isFinished) {
         if (wasFinished == false && stats.isFinished && ch.isActive) {
@@ -1749,25 +1909,30 @@ fun ChallengeDetailScreen(
                                 scaleY = buttonScale
                             },
                         shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (stats.todayDone) colors.first().copy(alpha = 0.75f)
-                            else colors.first()
-                        )
+                        colors = ButtonDefaults.buttonColors(containerColor = buttonColor)
                     ) {
-                        Icon(
-                            if (stats.todayDone) Icons.Default.CheckCircle else Icons.Default.Check,
-                            contentDescription = null
-                        )
+                        Crossfade(targetState = stats.todayDone, label = "todayIcon") { done ->
+                            Icon(
+                                if (done) Icons.Default.CheckCircle else Icons.Default.Check,
+                                contentDescription = null
+                            )
+                        }
                         Spacer(Modifier.width(8.dp))
-                        Text(
-                            if (stats.todayDone) "Сегодня отмечено ✓ (нажмите, чтобы снять)"
-                            else "Отметить сегодня (День ${stats.todayIndex + 1})",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Crossfade(targetState = stats.todayDone, label = "todayText") { done ->
+                            Text(
+                                if (done) "Сегодня отмечено ✓ (нажмите, чтобы снять)"
+                                else "Отметить сегодня (День ${stats.todayIndex + 1})",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
 
-                    if (stats.yesterdayMissed) {
+                    AnimatedVisibility(
+                        visible = stats.yesterdayMissed,
+                        enter = expandVertically(tween(260)) + fadeIn(tween(220)),
+                        exit = shrinkVertically(tween(200)) + fadeOut(tween(160))
+                    ) {
                         OutlinedButton(
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1857,7 +2022,7 @@ fun ChallengeDetailScreen(
                             val isToday = dayIndex == stats.todayIndex
                             val isYesterday = dayIndex == stats.yesterdayIndex
 
-                            val bgColor = when {
+                            val targetBg = when {
                                 dayDone -> colors.first()
                                 daySkipped -> SkippedColor.copy(alpha = 0.85f)
                                 isFuture -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
@@ -1866,21 +2031,35 @@ fun ChallengeDetailScreen(
                                 else -> MaterialTheme.colorScheme.surfaceVariant
                             }
 
-                            val borderColor = when {
+                            val targetBorder = when {
                                 isToday && !dayDone && !daySkipped -> colors.first()
                                 isYesterday && !dayDone && !daySkipped -> YesterdayColor
                                 else -> Color.Transparent
                             }
+
+                            val animatedBg by animateColorAsState(
+                                targetValue = targetBg,
+                                animationSpec = tween(280),
+                                label = "dayBg"
+                            )
+                            val animatedBorder by animateColorAsState(
+                                targetValue = targetBorder,
+                                animationSpec = tween(280),
+                                label = "dayBorder"
+                            )
 
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .aspectRatio(1f)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (borderColor != Color.Transparent) borderColor else bgColor)
-                                    .padding(if (borderColor != Color.Transparent) 2.dp else 0.dp)
+                                    .background(
+                                        if (animatedBorder != Color.Transparent) animatedBorder
+                                        else animatedBg
+                                    )
+                                    .padding(if (animatedBorder != Color.Transparent) 2.dp else 0.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(bgColor)
+                                    .background(animatedBg)
                                     .combinedClickable(
                                         enabled = ch.isActive,
                                         onClick = {
