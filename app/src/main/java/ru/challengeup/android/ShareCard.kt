@@ -70,7 +70,7 @@ private fun buildSquareCard(challenge: Challenge, completed: Int): Bitmap {
         color = Color.parseColor("#9E97C4")
         textSize = 34f
     }
-    canvas.drawText("ИМПУЛЬС • Трекер личных вызовов", 120f, 920f, footerPaint)
+    canvas.drawText("AGAINLY • Трекер личных вызовов", 120f, 920f, footerPaint)
     return bmp
 }
 
@@ -129,14 +129,14 @@ private fun buildStoriesCard(challenge: Challenge, completed: Int): Bitmap {
 
     val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#CFC8F0")
-        textSize = 44f
+        textSize = 48f
         isFakeBoldText = true
     }
-    canvas.drawText("ИМПУЛЬС", 140f, 1560f, footerPaint)
+    canvas.drawText("AGAINLY", 140f, 1560f, footerPaint)
 
     val footerSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#9E97C4")
-        textSize = 36f
+        textSize = 38f
     }
     canvas.drawText("Трекер личных вызовов", 140f, 1620f, footerSub)
     return bmp
@@ -156,9 +156,9 @@ private fun shareBitmap(context: Context, bmp: Bitmap, fileName: String) {
 }
 
 fun shareProgress(context: Context, challenge: Challenge, completed: Int) {
-    shareBitmap(context, buildSquareCard(challenge, completed), "impulse_share_square.png")
+    shareBitmap(context, buildSquareCard(challenge, completed), "againly_share_square.png")
 }
 
 fun shareProgressStories(context: Context, challenge: Challenge, completed: Int) {
-    shareBitmap(context, buildStoriesCard(challenge, completed), "impulse_share_stories.png")
+    shareBitmap(context, buildStoriesCard(challenge, completed), "againly_share_stories.png")
 }
