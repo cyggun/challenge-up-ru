@@ -4,16 +4,17 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ChallengeViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = AppDatabase.get(application).dao()
-
     private val timeTick = MutableStateFlow(TimeGuard.effectiveTodayEpochDay)
 
     init {
@@ -25,20 +26,12 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
         timeTick.value = TimeGuard.effectiveTodayEpochDay
     }
 
-    val activeStats = combine(
-        dao.observeActive(),
-        dao.observeAllCheckIns(),
-        timeTick
-    ) { active, all, _ ->
+    val activeStats = combine(dao.observeActive(), dao.observeAllCheckIns(), timeTick) { active, all, _ ->
         val grouped = all.groupBy { it.challengeId }
         active.map { ch -> DateHelper.buildStats(ch, grouped[ch.id].orEmpty()) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val archivedStats = combine(
-        dao.observeArchived(),
-        dao.observeAllCheckIns(),
-        timeTick
-    ) { archived, all, _ ->
+    val archivedStats = combine(dao.observeArchived(), dao.observeAllCheckIns(), timeTick) { archived, all, _ ->
         val grouped = all.groupBy { it.challengeId }
         archived.map { ch -> DateHelper.buildStats(ch, grouped[ch.id].orEmpty()) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -46,11 +39,7 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
     val totalCompleted = dao.observeTotalCompleted()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    val userLevel = combine(
-        dao.observeAll(),
-        dao.observeAllCheckIns(),
-        timeTick
-    ) { challenges, allCheckIns, _ ->
+    val userLevel = combine(dao.observeAll(), dao.observeAllCheckIns(), timeTick) { challenges, allCheckIns, _ ->
         val grouped = allCheckIns.groupBy { it.challengeId }
         val totalDone = allCheckIns.count { it.completed }
         val finishedCount = challenges.count { ch ->
@@ -59,21 +48,11 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
         DateHelper.calculateUserLevel(totalDone, finishedCount)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserLevel(1, 0, 0, 100, 0f))
 
-    val achievements = combine(
-        dao.observeAll(),
-        dao.observeAllCheckIns(),
-        timeTick
-    ) { challenges, allCheckIns, _ ->
+    val achievements = combine(dao.observeAll(), dao.observeAllCheckIns(), timeTick) { challenges, allCheckIns, _ ->
         DateHelper.buildAchievements(challenges, allCheckIns)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun createChallenge(
-        title: String,
-        description: String,
-        days: Int,
-        category: String = "Привычка",
-        emoji: String = "🎯"
-    ) {
+    fun createChallenge(title: String, description: String, days: Int, category: String = "Привычка", emoji: String = "🎯") {
         viewModelScope.launch {
             dao.insert(
                 Challenge(
@@ -88,14 +67,7 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun updateChallenge(
-        id: Int,
-        title: String,
-        description: String,
-        days: Int,
-        category: String,
-        emoji: String
-    ) {
+    fun updateChallenge(id: Int, title: String, description: String, days: Int, category: String, emoji: String) {
         viewModelScope.launch {
             val existing = dao.getByIdSync(id) ?: return@launch
             val safeDays = days.coerceIn(1, 365)
@@ -112,13 +84,7 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun startFromPreset(preset: PresetChallenge) {
-        createChallenge(
-            title = preset.title,
-            description = preset.description,
-            days = preset.days,
-            category = preset.category,
-            emoji = preset.emoji
-        )
+        createChallenge(preset.title, preset.description, preset.days, preset.category, preset.emoji)
     }
 
     fun observeChallenge(id: Int): Flow<Challenge?> = dao.observeById(id)
@@ -171,6 +137,26 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             dao.deleteCheckIns(id)
             dao.deleteChallenge(id)
+        }
+    }
+
+    suspend fun exportData(): String = withContext(Dispatchers.IO) {
+        BackupHelper.toJson(dao.getAllChallengesSync(), dao.getAllCheckInsSync())
+    }
+
+    suspend fun importData(json: String): Result<Int> = withContext(Dispatchers.IO) {
+        try {
+            val (challenges, checkIns) = BackupHelper.parse(json)
+            if (challenges.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("В файле нет вызовов"))
+            }
+            dao.clearCheckIns()
+            dao.clearChallenges()
+            dao.insertAllChallenges(challenges)
+            if (checkIns.isNotEmpty()) dao.insertAllCheckIns(checkIns)
+            Result.success(challenges.size)
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 }
