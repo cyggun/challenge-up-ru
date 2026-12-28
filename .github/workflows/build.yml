@@ -5,6 +5,13 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,16 +24,44 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Generate persistent keystore if missing
+        run: |
+          if [ ! -f "keystore.b64" ]; then
+            keytool -genkeypair -v \
+              -keystore impulse.jks \
+              -alias impulse \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass impulse123 \
+              -keypass impulse123 \
+              -dname "CN=Impulse, OU=Mobile, O=Impulse, L=Moscow, S=Moscow, C=RU"
+            base64 impulse.jks > keystore.b64
+            rm impulse.jks
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add keystore.b64
+            git commit -m "Add persistent signing keystore [skip ci]"
+            git push
+          fi
+
+      - name: Decode keystore
+        run: base64 -d keystore.b64 > app/impulse.jks
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Build debug APK
-        run: gradle assembleDebug
+      - name: Build release APK
+        env:
+          KEYSTORE_PASSWORD: impulse123
+          KEY_ALIAS: impulse
+          KEY_PASSWORD: impulse123
+        run: gradle assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ChallengeUpRU-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Impulse-release-v3
+          path: app/build/outputs/apk/release/app-release.apk
