@@ -19,11 +19,26 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         refreshTime(application)
+        rescheduleAllReminders()
     }
 
     fun refreshTime(context: Context) {
         TimeGuard.refresh(context)
         timeTick.value = TimeGuard.effectiveTodayEpochDay
+    }
+
+    private fun rescheduleAllReminders() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val all = dao.getAllChallengesSync()
+            val app = getApplication<Application>()
+            all.forEach { ch ->
+                if (ch.isActive && ch.reminderEnabled) {
+                    ReminderScheduler.scheduleChallenge(app, ch)
+                } else {
+                    ReminderScheduler.cancelChallenge(app, ch.id)
+                }
+            }
+        }
     }
 
     val activeStats = combine(dao.observeActive(), dao.observeAllCheckIns(), timeTick) { active, all, _ ->
@@ -52,22 +67,51 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
         DateHelper.buildAchievements(challenges, allCheckIns)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun createChallenge(title: String, description: String, days: Int, category: String = "Привычка", emoji: String = "🎯") {
+    fun createChallenge(
+        title: String,
+        description: String,
+        days: Int,
+        category: String = "Привычка",
+        emoji: String = "🎯",
+        reminderEnabled: Boolean = false,
+        reminderHour: Int = 20,
+        reminderMinute: Int = 0,
+        reminderFrequency: String = ReminderFrequency.DAILY
+    ) {
         viewModelScope.launch {
-            dao.insert(
+            val newId = dao.insert(
                 Challenge(
                     title = title.trim(),
                     description = description.trim().ifEmpty { "Ежедневная работа над собой" },
                     durationDays = days.coerceIn(1, 365),
                     category = category,
                     emoji = emoji,
-                    startDateMillis = DateHelper.startOfTodayMillis()
+                    startDateMillis = DateHelper.startOfTodayMillis(),
+                    reminderEnabled = reminderEnabled,
+                    reminderHour = reminderHour.coerceIn(0, 23),
+                    reminderMinute = reminderMinute.coerceIn(0, 59),
+                    reminderFrequency = reminderFrequency
                 )
             )
+            val saved = dao.getByIdSync(newId.toInt())
+            if (saved != null && saved.reminderEnabled) {
+                ReminderScheduler.scheduleChallenge(getApplication(), saved)
+            }
         }
     }
 
-    fun updateChallenge(id: Int, title: String, description: String, days: Int, category: String, emoji: String) {
+    fun updateChallenge(
+        id: Int,
+        title: String,
+        description: String,
+        days: Int,
+        category: String,
+        emoji: String,
+        reminderEnabled: Boolean,
+        reminderHour: Int,
+        reminderMinute: Int,
+        reminderFrequency: String
+    ) {
         viewModelScope.launch {
             val existing = dao.getByIdSync(id) ?: return@launch
             val safeDays = days.coerceIn(1, 365)
@@ -76,10 +120,44 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
                 description = description.trim().ifEmpty { "Ежедневная работа над собой" },
                 durationDays = safeDays,
                 category = category,
-                emoji = emoji
+                emoji = emoji,
+                reminderEnabled = reminderEnabled,
+                reminderHour = reminderHour.coerceIn(0, 23),
+                reminderMinute = reminderMinute.coerceIn(0, 59),
+                reminderFrequency = reminderFrequency
             )
             dao.update(updated)
             dao.deleteCheckInsBeyond(id, safeDays)
+            if (updated.isActive && updated.reminderEnabled) {
+                ReminderScheduler.scheduleChallenge(getApplication(), updated)
+            } else {
+                ReminderScheduler.cancelChallenge(getApplication(), updated.id)
+            }
+        }
+    }
+
+    fun updateReminder(
+        id: Int,
+        enabled: Boolean,
+        hour: Int,
+        minute: Int,
+        frequency: String
+    ) {
+        viewModelScope.launch {
+            val existing = dao.getByIdSync(id) ?: return@launch
+            val updated = existing.copy(
+                reminderEnabled = enabled,
+                reminderHour = hour.coerceIn(0, 23),
+                reminderMinute = minute.coerceIn(0, 59),
+                reminderFrequency = frequency
+            )
+            dao.update(updated)
+            val app = getApplication<Application>()
+            if (updated.isActive && updated.reminderEnabled) {
+                ReminderScheduler.scheduleChallenge(app, updated)
+            } else {
+                ReminderScheduler.cancelChallenge(app, updated.id)
+            }
         }
     }
 
@@ -130,11 +208,23 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun setActive(id: Int, active: Boolean) {
-        viewModelScope.launch { dao.setActive(id, active) }
+        viewModelScope.launch {
+            dao.setActive(id, active)
+            val ch = dao.getByIdSync(id)
+            val app = getApplication<Application>()
+            if (ch != null) {
+                if (active && ch.reminderEnabled) {
+                    ReminderScheduler.scheduleChallenge(app, ch)
+                } else {
+                    ReminderScheduler.cancelChallenge(app, id)
+                }
+            }
+        }
     }
 
     fun deleteChallenge(id: Int) {
         viewModelScope.launch {
+            ReminderScheduler.cancelChallenge(getApplication(), id)
             dao.deleteCheckIns(id)
             dao.deleteChallenge(id)
         }
@@ -154,6 +244,7 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
             dao.clearChallenges()
             dao.insertAllChallenges(challenges)
             if (checkIns.isNotEmpty()) dao.insertAllCheckIns(checkIns)
+            rescheduleAllReminders()
             Result.success(challenges.size)
         } catch (e: Exception) {
             Result.failure(e)
