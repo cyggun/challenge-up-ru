@@ -1342,4 +1342,273 @@ fun ChallengeDetailScreen(
                         Text("🏆", fontSize = 28.sp)
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            "Вызов полностью пройден! Ты молодец. +$XP_PER_F
+                            "Вызов полностью пройден! Ты молодец. +$XP_PER_FINISHED_CHALLENGE XP",
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF7A5A00)
+                        )
+                    }
+                }
+            }
+
+            Text(
+                "Календарь дней",
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium
+            )
+
+            Text(
+                "Нажмите: сегодня или вчера — отметка. Долгое нажатие на пропущенный прошлый день — заморозка ❄️. Будущие дни закрыты.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                (0 until ch.durationDays).toList().chunked(7).forEach { week ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        week.forEach { dayIndex ->
+                            val dayCheck = checkIns.firstOrNull { it.dayIndex == dayIndex }
+                            val dayDone = dayCheck?.completed == true
+                            val daySkipped = dayCheck?.skipped == true && !dayDone
+
+                            val isFuture = dayIndex > stats.todayIndex
+                            val isToday = dayIndex == stats.todayIndex
+                            val isYesterday = dayIndex == stats.yesterdayIndex
+                            val isPastMissed = dayIndex < stats.yesterdayIndex && !dayDone && !daySkipped
+
+                            val bgColor = when {
+                                dayDone -> colors.first()
+                                daySkipped -> SkippedColor.copy(alpha = 0.85f)
+                                isFuture -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                isToday -> colors.first().copy(alpha = 0.22f)
+                                isYesterday && !dayDone && !daySkipped -> YesterdayColor.copy(alpha = 0.18f)
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            }
+
+                            val borderColor = when {
+                                isToday && !dayDone && !daySkipped -> colors.first()
+                                isYesterday && !dayDone && !daySkipped -> YesterdayColor
+                                else -> Color.Transparent
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(bgColor)
+                                    .then(
+                                        if (borderColor != Color.Transparent) {
+                                            Modifier.background(borderColor)
+                                        } else Modifier
+                                    )
+                                    .padding(if (borderColor != Color.Transparent) 2.dp else 0.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(bgColor)
+                                    .combinedClickable(
+                                        enabled = ch.isActive,
+                                        onClick = {
+                                            when {
+                                                isFuture -> {
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Будущие дни отметить нельзя",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                                dayDone -> {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    vm.toggleDay(
+                                                        ch.id,
+                                                        dayIndex,
+                                                        false,
+                                                        stats.todayIndex
+                                                    )
+                                                }
+                                                daySkipped -> {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    vm.toggleSkip(
+                                                        ch.id,
+                                                        dayIndex,
+                                                        false,
+                                                        stats.todayIndex
+                                                    )
+                                                }
+                                                isToday || isYesterday -> {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    vm.toggleDay(
+                                                        ch.id,
+                                                        dayIndex,
+                                                        true,
+                                                        stats.todayIndex
+                                                    )
+                                                }
+                                                else -> {
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Прошлый день: удерживайте для заморозки ❄️",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            }
+                                        },
+                                        onLongClick = {
+                                            when {
+                                                isFuture -> {
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Будущие дни закрыты",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                                dayDone -> {
+                                                    Toast.makeText(
+                                                        context,
+                                                        "День уже выполнен",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                                daySkipped -> {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    vm.toggleSkip(
+                                                        ch.id,
+                                                        dayIndex,
+                                                        false,
+                                                        stats.todayIndex
+                                                    )
+                                                }
+                                                else -> {
+                                                    if (stats.freezesLeft > 0) {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        vm.toggleSkip(
+                                                            ch.id,
+                                                            dayIndex,
+                                                            true,
+                                                            stats.todayIndex
+                                                        )
+                                                    } else {
+                                                        Toast.makeText(
+                                                            context,
+                                                            "Заморозки закончились",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                when {
+                                    dayDone -> Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    daySkipped -> Icon(
+                                        Icons.Default.AcUnit,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    isFuture -> Icon(
+                                        Icons.Default.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    else -> Text(
+                                        "${dayIndex + 1}",
+                                        fontSize = 12.sp,
+                                        fontWeight = when {
+                                            isToday || isYesterday -> FontWeight.Bold
+                                            else -> FontWeight.Normal
+                                        },
+                                        color = when {
+                                            isToday -> colors.first()
+                                            isYesterday && !dayDone && !daySkipped -> YesterdayColor
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        repeat(7 - week.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            OutlinedButton(
+                onClick = { showDeleteConfirm = true },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Удалить вызов")
+            }
+        }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Удалить вызов?") },
+            text = { Text("Весь прогресс по этому вызову будет удалён безвозвратно.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        vm.deleteChallenge(ch.id)
+                        onBack()
+                    }
+                ) {
+                    Text("Удалить", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
+
+    if (showFinishDialog) {
+        AlertDialog(
+            onDismissRequest = { showFinishDialog = false },
+            icon = { Text("🎉🏆🎉", fontSize = 34.sp) },
+            title = { Text("Вызов пройден!", fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Text(
+                    "Ты дошёл до конца «${ch.title}»!\n" +
+                        "Отметок: ${stats.completedDays} из ${ch.durationDays}\n" +
+                        "Лучшая серия: ${stats.bestStreak} дн.\n" +
+                        "Бонус: +$XP_PER_FINISHED_CHALLENGE XP"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showFinishDialog = false }) {
+                    Text("Супер! 🚀")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun InfoRow(label: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(8.dp))
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+    }
+}
