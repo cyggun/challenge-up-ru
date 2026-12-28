@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -92,6 +93,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -133,8 +135,8 @@ class MainActivity : ComponentActivity() {
         ReminderScheduler.schedule(applicationContext)
 
         setContent {
-            ImpulseTheme {
-                ImpulseApp()
+            AgainlyTheme {
+                AgainlyApp()
             }
         }
     }
@@ -147,7 +149,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun ImpulseTheme(content: @Composable () -> Unit) {
+fun AgainlyTheme(content: @Composable () -> Unit) {
     val darkTheme = isSystemInDarkTheme()
     val dynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val colorScheme = when {
@@ -187,7 +189,7 @@ private val SkippedColor = Color(0xFF4FC3F7)
 private val YesterdayColor = Color(0xFFFFB74D)
 
 @Composable
-fun ImpulseApp(vm: ChallengeViewModel = viewModel()) {
+fun AgainlyApp(vm: ChallengeViewModel = viewModel()) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -211,6 +213,14 @@ fun ImpulseApp(vm: ChallengeViewModel = viewModel()) {
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // Кнопка/жест «Назад» для вложенных экранов
+    BackHandler(enabled = onboardingDone && screen != Screen.Home) {
+        screen = when (val s = screen) {
+            is Screen.Edit -> Screen.Detail(s.challengeId)
+            else -> Screen.Home
         }
     }
 
@@ -269,7 +279,7 @@ fun ImpulseApp(vm: ChallengeViewModel = viewModel()) {
 fun OnboardingScreen(onFinish: () -> Unit) {
     var page by remember { mutableIntStateOf(0) }
     val pages = listOf(
-        Triple("🚀", "Добро пожаловать в Импульс", "Твой личный трекер коротких челленджей и полезных привычек. Выбирай готовую программу или создавай свою."),
+        Triple("🚀", "Добро пожаловать в Againly", "Твой личный трекер коротких челленджей и полезных привычек. Выбирай готовую программу или создавай свою."),
         Triple("✅", "Честная отметка каждый день", "Отмечай сегодняшний день после выполнения действия. Можно догнать вчера, а пропуск закрывается заморозкой ❄️ — будущие дни недоступны."),
         Triple("🏆", "Серии, XP и награды", "Следи за огнём серии, собирай достижения, повышай уровень и отмечай прогресс прямо с виджета на рабочем столе.")
     )
@@ -356,7 +366,7 @@ fun SettingsScreen(
                     context.contentResolver.openOutputStream(uri)?.use { out ->
                         out.write(json.toByteArray(Charsets.UTF_8))
                     }
-                    Toast.makeText(context, "Резервная копия сохранена", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Резервная копия Againly сохранена", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
                     Toast.makeText(context, "Ошибка экспорта: ${e.message}", Toast.LENGTH_LONG).show()
                 }
@@ -388,7 +398,7 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Настройки") },
+                title = { Text("Настройки Againly") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
@@ -463,13 +473,13 @@ fun SettingsScreen(
                         Text("Резервная копия", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                     }
                     Text(
-                        "Сохраните все вызовы и отметки в JSON-файл или восстановите из копии.",
+                        "Сохраните все вызовы и отметки Againly в JSON-файл или восстановите из копии.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
-                            onClick = { exportLauncher.launch("impulse_backup.json") },
+                            onClick = { exportLauncher.launch("againly_backup.json") },
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -499,10 +509,10 @@ fun SettingsScreen(
                         onClick = onResetOnboarding,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Показать онбординг снова")
+                        Text("Показать онбординг Againly снова")
                     }
                     Text(
-                        "Импульс • версия 4.0",
+                        "Againly • версия 4.1",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -520,11 +530,32 @@ fun HomeScreen(
     onSettings: () -> Unit
 ) {
     var tab by remember { mutableIntStateOf(0) }
+    var lastBackPress by remember { mutableLongStateOf(0L) }
+    val context = LocalContext.current
+
     val activeStats by vm.activeStats.collectAsStateWithLifecycle()
     val archivedStats by vm.archivedStats.collectAsStateWithLifecycle()
     val totalCompleted by vm.totalCompleted.collectAsStateWithLifecycle()
     val level by vm.userLevel.collectAsStateWithLifecycle()
     val achievements by vm.achievements.collectAsStateWithLifecycle()
+
+    BackHandler {
+        if (tab != 0) {
+            tab = 0
+        } else {
+            val now = System.currentTimeMillis()
+            if (now - lastBackPress < 2000L) {
+                (context as? ComponentActivity)?.finish()
+            } else {
+                lastBackPress = now
+                Toast.makeText(
+                    context,
+                    "Нажмите «Назад» ещё раз, чтобы выйти",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
 
     Scaffold(
         bottomBar = {
@@ -627,9 +658,9 @@ fun MyChallengesTab(
             ) {
                 Column {
                     Text(
-                        "Привет! 👋",
+                        "Againly",
                         style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.ExtraBold
                     )
                     Text(
                         dateStr.replaceFirstChar { it.uppercase() },
