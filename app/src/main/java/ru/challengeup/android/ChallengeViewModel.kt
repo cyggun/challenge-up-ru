@@ -25,6 +25,19 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
     val totalCompleted = dao.observeTotalCompleted()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
+    val userLevel = combine(dao.observeAll(), dao.observeAllCheckIns()) { challenges, allCheckIns ->
+        val grouped = allCheckIns.groupBy { it.challengeId }
+        val totalDone = allCheckIns.count { it.completed }
+        val finishedCount = challenges.count { ch ->
+            DateHelper.buildStats(ch, grouped[ch.id].orEmpty()).isFinished
+        }
+        DateHelper.calculateUserLevel(totalDone, finishedCount)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserLevel(1, 0, 0, 100, 0f))
+
+    val achievements = combine(dao.observeAll(), dao.observeAllCheckIns()) { challenges, allCheckIns ->
+        DateHelper.buildAchievements(challenges, allCheckIns)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     fun createChallenge(
         title: String,
         description: String,
@@ -85,7 +98,35 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun toggleDay(challengeId: Int, dayIndex: Int, completed: Boolean) {
         viewModelScope.launch {
-            dao.upsertCheckIn(CheckIn(challengeId, dayIndex, completed))
+            dao.upsertCheckIn(
+                CheckIn(
+                    challengeId = challengeId,
+                    dayIndex = dayIndex,
+                    completed = completed,
+                    skipped = false
+                )
+            )
+        }
+    }
+
+    fun toggleSkip(challengeId: Int, dayIndex: Int, skip: Boolean) {
+        viewModelScope.launch {
+            if (skip) {
+                val existing = dao.getCheckInsSync(challengeId)
+                val currentSkipped = existing
+                    .filter { it.skipped && !it.completed && it.dayIndex != dayIndex }
+                    .map { it.dayIndex }
+                    .toSet()
+                if (currentSkipped.size >= MAX_FREEZES_PER_CHALLENGE) return@launch
+            }
+            dao.upsertCheckIn(
+                CheckIn(
+                    challengeId = challengeId,
+                    dayIndex = dayIndex,
+                    completed = false,
+                    skipped = skip
+                )
+            )
         }
     }
 
