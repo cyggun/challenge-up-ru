@@ -85,6 +85,7 @@ data class Challenge(
     val durationDays: Int,
     val category: String = "Привычка",
     val emoji: String = "🎯",
+    val iconColorHex: String = "", // <-- НОВОЕ: цвет фона иконки (пустой = цвет категории)
     val startDateMillis: Long = System.currentTimeMillis(),
     val isActive: Boolean = true,
     val reminderEnabled: Boolean = false,
@@ -318,18 +319,28 @@ object PresetCatalog {
     val categories = listOf("Здоровье", "Фокус", "Дисциплина", "Мышление")
 
     val list = listOf(
-        PresetChallenge("Без сахара", "Никаких сладостей и сладких напитков. Почувствуй лёгкость и контроль.", 14, "Здоровье", "🍏"),
-        PresetChallenge("Вода утром", "Выпивать стакан воды сразу после пробуждения каждый день.", 21, "Здоровье", "💧"),
+        PresetChallenge("Без сахара", "Никаких сладостей и сладких напитков. Почувствуй лёгкость.", 14, "Здоровье", "🍏"),
+        PresetChallenge("Вода утром", "Стакан воды сразу после пробуждения каждый день.", 21, "Здоровье", "💧"),
         PresetChallenge("10 000 шагов", "Проходить не менее 10 000 шагов в день на свежем воздухе.", 30, "Здоровье", "👟"),
-        PresetChallenge("Сон до полуночи", "Ложиться спать не позже 23:59 и давать организму полноценный отдых.", 30, "Здоровье", "🌙"),
-        PresetChallenge("Растяжка вечером", "10 минут спокойной растяжки перед сном для гибкости и расслабления.", 21, "Здоровье", "🤸"),
-        PresetChallenge("Холодный душ", "Завершать каждый душ 30 секундами холодной воды. Заряд бодрости!", 14, "Дисциплина", "🚿"),
-        PresetChallenge("Ранний подъём", "Вставать в одно и то же раннее время без кнопки «ещё 5 минут».", 21, "Дисциплина", "🌅"),
-        PresetChallenge("Без соцсетей утром", "Не открывать соцсети и мессенджеры до 10:00.", 14, "Фокус", "📵"),
-        PresetChallenge("Глубокая работа", "25 минут сфокусированной работы без отвлечений каждый день.", 21, "Фокус", "🧠"),
-        PresetChallenge("Чтение 10 страниц", "Минимум 10 страниц книги в день — 300 страниц за месяц.", 30, "Мышление", "📚"),
+        PresetChallenge("Сон до полуночи", "Ложиться спать не позже 23:59 для полноценного отдыха.", 30, "Здоровье", "🌙"),
+        PresetChallenge("Растяжка вечером", "10 минут спокойной растяжки перед сном.", 21, "Здоровье", "🤸"),
+        PresetChallenge("Холодный душ", "Завершать каждый душ 30 секундами холодной воды.", 14, "Здоровье", "🚿"),
+        PresetChallenge("Без фастфуда", "Готовим дома или выбираем здоровую альтернативу.", 21, "Здоровье", "🥗"),
+        
+        PresetChallenge("15 мин английского", "Duolingo, слова или подкаст. Каждый день без пропусков.", 30, "Фокус", "🇬🇧"),
+        PresetChallenge("Глубокая работа", "25 минут сфокусированной работы без телефона и вкладок.", 21, "Фокус", "🧠"),
+        PresetChallenge("Код 30 минут", "Решать задачки или изучать новый фреймворк ежедневно.", 30, "Фокус", "💻"),
+        PresetChallenge("Без соцсетей утром", "Не открывать мессенджеры и ленты до 10:00.", 14, "Фокус", "📵"),
+        
+        PresetChallenge("Ранний подъём", "Вставать в одно и то же время без кнопки «ещё 5 минут».", 21, "Дисциплина", "🌅"),
+        PresetChallenge("Уборка 15 минут", "Быстрый таймер на поддержание порядка в доме.", 14, "Дисциплина", "🧹"),
+        PresetChallenge("Планирование дня", "Записывать 3 главные задачи с вечера на завтра.", 21, "Дисциплина", "📅"),
+        PresetChallenge("Отказ от курения", "День за днём без сигарет. Ты сильнее привычки.", 30, "Дисциплина", "🚭"),
+        
+        PresetChallenge("Чтение 20 страниц", "Минимум 20 страниц книги в день — 600 страниц за месяц.", 30, "Мышление", "📚"),
         PresetChallenge("Дневник благодарности", "Записывать 3 вещи, за которые ты благодарен сегодня.", 21, "Мышление", "✍️"),
-        PresetChallenge("Медитация 5 минут", "5 минут тишины и наблюдения за дыханием каждый день.", 14, "Мышление", "🧘")
+        PresetChallenge("Медитация 10 минут", "Тишина и наблюдение за дыханием для ясности ума.", 21, "Мышление", "🧘"),
+        PresetChallenge("Новое слово", "Учить и использовать одно новое слово в день.", 30, "Мышление", "📖")
     )
 }
 
@@ -420,7 +431,7 @@ interface ChallengeDao {
     suspend fun insertAllCheckIns(list: List<CheckIn>)
 }
 
-@Database(entities = [Challenge::class, CheckIn::class], version = 4, exportSchema = false)
+@Database(entities = [Challenge::class, CheckIn::class], version = 5, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): ChallengeDao
 
@@ -443,13 +454,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE challenges ADD COLUMN iconColorHex TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "impulse.db"
-                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration()
                     .build().also { INSTANCE = it }
             }
