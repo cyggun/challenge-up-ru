@@ -260,114 +260,18 @@ object DateHelper {
             (current.toFloat() / target).coerceIn(0f, 1f)
 
         return listOf(
-            Achievement(
-                id = "first_step",
-                title = "Первый шаг",
-                description = "Отметь первый выполненный день",
-                emoji = "👣",
-                unlocked = totalDone >= 1,
-                progressText = "${totalDone.coerceAtMost(1)}/1",
-                progressFraction = frac(totalDone, 1)
-            ),
-            Achievement(
-                id = "warmup",
-                title = "Разогрев",
-                description = "Сделай 3 отметки",
-                emoji = "🔥",
-                unlocked = totalDone >= 3,
-                progressText = "${totalDone.coerceAtMost(3)}/3",
-                progressFraction = frac(totalDone, 3)
-            ),
-            Achievement(
-                id = "week_streak",
-                title = "Неделя силы",
-                description = "Держи серию 7 дней подряд",
-                emoji = "⚡",
-                unlocked = maxStreak >= 7,
-                progressText = "${maxStreak.coerceAtMost(7)}/7",
-                progressFraction = frac(maxStreak, 7)
-            ),
-            Achievement(
-                id = "month_streak",
-                title = "Месяц дисциплины",
-                description = "Держи серию 30 дней подряд",
-                emoji = "👑",
-                unlocked = maxStreak >= 30,
-                progressText = "${maxStreak.coerceAtMost(30)}/30",
-                progressFraction = frac(maxStreak, 30)
-            ),
-            Achievement(
-                id = "multitask",
-                title = "Многозадачность",
-                description = "Веди 3 активных вызова одновременно",
-                emoji = "🎯",
-                unlocked = activeCount >= 3,
-                progressText = "${activeCount.coerceAtMost(3)}/3",
-                progressFraction = frac(activeCount, 3)
-            ),
-            Achievement(
-                id = "early_bird",
-                title = "Ранняя пташка",
-                description = "Отметь день до 08:00 утра",
-                emoji = "🌅",
-                unlocked = earlyBird,
-                progressText = if (earlyBird) "Готово" else "0/1",
-                progressFraction = if (earlyBird) 1f else 0f
-            ),
-            Achievement(
-                id = "night_owl",
-                title = "Полуночник",
-                description = "Отметь день после 22:00",
-                emoji = "🌙",
-                unlocked = nightOwl,
-                progressText = if (nightOwl) "Готово" else "0/1",
-                progressFraction = if (nightOwl) 1f else 0f
-            ),
-            Achievement(
-                id = "freeze_master",
-                title = "Мастер паузы",
-                description = "Используй заморозку дня, чтобы не сорвать серию",
-                emoji = "❄️",
-                unlocked = usedFreeze,
-                progressText = if (usedFreeze) "Готово" else "0/1",
-                progressFraction = if (usedFreeze) 1f else 0f
-            ),
-            Achievement(
-                id = "willpower_50",
-                title = "Железная воля",
-                description = "Сделай 50 отметок всего",
-                emoji = "💪",
-                unlocked = totalDone >= 50,
-                progressText = "${totalDone.coerceAtMost(50)}/50",
-                progressFraction = frac(totalDone, 50)
-            ),
-            Achievement(
-                id = "century",
-                title = "Сотня",
-                description = "Сделай 100 отметок всего",
-                emoji = "💯",
-                unlocked = totalDone >= 100,
-                progressText = "${totalDone.coerceAtMost(100)}/100",
-                progressFraction = frac(totalDone, 100)
-            ),
-            Achievement(
-                id = "finisher",
-                title = "Финишёр",
-                description = "Пройди хотя бы один вызов до конца",
-                emoji = "🏆",
-                unlocked = finishedCount >= 1,
-                progressText = "${finishedCount.coerceAtMost(1)}/1",
-                progressFraction = frac(finishedCount, 1)
-            ),
-            Achievement(
-                id = "collector",
-                title = "Коллекционер",
-                description = "Создай или начни 5 вызовов",
-                emoji = "📦",
-                unlocked = totalChallenges >= 5,
-                progressText = "${totalChallenges.coerceAtMost(5)}/5",
-                progressFraction = frac(totalChallenges, 5)
-            )
+            Achievement("first_step", "Первый шаг", "Отметь первый выполненный день", "👣", totalDone >= 1, "${totalDone.coerceAtMost(1)}/1", frac(totalDone, 1)),
+            Achievement("warmup", "Разогрев", "Сделай 3 отметки", "🔥", totalDone >= 3, "${totalDone.coerceAtMost(3)}/3", frac(totalDone, 3)),
+            Achievement("week_streak", "Неделя силы", "Держи серию 7 дней подряд", "⚡", maxStreak >= 7, "${maxStreak.coerceAtMost(7)}/7", frac(maxStreak, 7)),
+            Achievement("month_streak", "Месяц дисциплины", "Держи серию 30 дней подряд", "👑", maxStreak >= 30, "${maxStreak.coerceAtMost(30)}/30", frac(maxStreak, 30)),
+            Achievement("multitask", "Многозадачность", "Веди 3 активных вызова одновременно", "🎯", activeCount >= 3, "${activeCount.coerceAtMost(3)}/3", frac(activeCount, 3)),
+            Achievement("early_bird", "Ранняя пташка", "Отметь день до 08:00 утра", "🌅", earlyBird, if (earlyBird) "Готово" else "0/1", if (earlyBird) 1f else 0f),
+            Achievement("night_owl", "Полуночник", "Отметь день после 22:00", "🌙", nightOwl, if (nightOwl) "Готово" else "0/1", if (nightOwl) 1f else 0f),
+            Achievement("freeze_master", "Мастер паузы", "Используй заморозку дня, чтобы не сорвать серию", "❄️", usedFreeze, if (usedFreeze) "Готово" else "0/1", if (usedFreeze) 1f else 0f),
+            Achievement("willpower_50", "Железная воля", "Сделай 50 отметок всего", "💪", totalDone >= 50, "${totalDone.coerceAtMost(50)}/50", frac(totalDone, 50)),
+            Achievement("century", "Сотня", "Сделай 100 отметок всего", "💯", totalDone >= 100, "${totalDone.coerceAtMost(100)}/100", frac(totalDone, 100)),
+            Achievement("finisher", "Финишёр", "Пройди хотя бы один вызов до конца", "🏆", finishedCount >= 1, "${finishedCount.coerceAtMost(1)}/1", frac(finishedCount, 1)),
+            Achievement("collector", "Коллекционер", "Создай или начни 5 вызовов", "📦", totalChallenges >= 5, "${totalChallenges.coerceAtMost(5)}/5", frac(totalChallenges, 5))
         )
     }
 }
@@ -458,6 +362,24 @@ interface ChallengeDao {
 
     @Query("DELETE FROM checkins WHERE challengeId = :id AND dayIndex >= :maxDay")
     suspend fun deleteCheckInsBeyond(id: Int, maxDay: Int)
+
+    @Query("SELECT * FROM challenges ORDER BY id ASC")
+    suspend fun getAllChallengesSync(): List<Challenge>
+
+    @Query("SELECT * FROM checkins ORDER BY challengeId ASC, dayIndex ASC")
+    suspend fun getAllCheckInsSync(): List<CheckIn>
+
+    @Query("DELETE FROM checkins")
+    suspend fun clearCheckIns()
+
+    @Query("DELETE FROM challenges")
+    suspend fun clearChallenges()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllChallenges(list: List<Challenge>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllCheckIns(list: List<CheckIn>)
 }
 
 @Database(entities = [Challenge::class, CheckIn::class], version = 3, exportSchema = false)
