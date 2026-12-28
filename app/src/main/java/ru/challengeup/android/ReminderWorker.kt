@@ -17,6 +17,8 @@ class ReminderWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        TimeGuard.refresh(applicationContext)
+
         val dao = AppDatabase.get(applicationContext).dao()
         val active = dao.getActiveSync()
         if (active.isEmpty()) return Result.success()
@@ -48,17 +50,26 @@ class ReminderWorker(
             Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % Motivation.quotes.size
         ]
 
+        val title = if (stats.todayDone) {
+            "${first.emoji} ${first.title} — сегодня отмечено ✓"
+        } else {
+            "${first.emoji} ${first.title} — день $dayNumber"
+        }
+
         val body = buildString {
             append(quote)
             append("\n\nПрогресс: ${stats.completedDays} из ${first.durationDays} дней.")
             if (stats.currentStreak > 0) {
                 append(" Серия: ${stats.currentStreak} 🔥")
             }
+            if (!stats.todayDone) {
+                append("\nНе забудь отметить сегодняшний день.")
+            }
         }
 
         val notification = NotificationCompat.Builder(applicationContext, "reminder_channel")
             .setSmallIcon(R.drawable.ic_stat_impulse)
-            .setContentTitle("${first.emoji} ${first.title} — день $dayNumber")
+            .setContentTitle(title)
             .setContentText(quote)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(pi)
