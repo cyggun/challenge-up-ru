@@ -22,10 +22,9 @@ class ReminderWorker(
         if (active.isEmpty()) return Result.success()
 
         val first = active.first()
-        val done = dao.getCheckInsSync(first.id).count { it.completed }
-        val dayOfChallenge = (((System.currentTimeMillis() - first.startDateMillis) / 86400000L) + 1)
-            .toInt()
-            .coerceIn(1, first.durationDays)
+        val checkIns = dao.getCheckInsSync(first.id)
+        val stats = DateHelper.buildStats(first, checkIns)
+        val dayNumber = stats.todayIndex + 1
 
         val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -45,13 +44,23 @@ class ReminderWorker(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val quote = Motivation.quotes[Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % Motivation.quotes.size]
+        val quote = Motivation.quotes[
+            Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % Motivation.quotes.size
+        ]
+
+        val body = buildString {
+            append(quote)
+            append("\n\nПрогресс: ${stats.completedDays} из ${first.durationDays} дней.")
+            if (stats.currentStreak > 0) {
+                append(" Серия: ${stats.currentStreak} 🔥")
+            }
+        }
 
         val notification = NotificationCompat.Builder(applicationContext, "reminder_channel")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("${first.emoji} ${first.title} — день $dayOfChallenge")
-            .setContentText("$quote")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$quote\n\nПрогресс: $done из ${first.durationDays} дней."))
+            .setSmallIcon(R.drawable.ic_stat_impulse)
+            .setContentTitle("${first.emoji} ${first.title} — день $dayNumber")
+            .setContentText(quote)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build()
@@ -59,6 +68,7 @@ class ReminderWorker(
         try {
             nm.notify(1001, notification)
         } catch (_: SecurityException) { }
+
         return Result.success()
     }
 }
