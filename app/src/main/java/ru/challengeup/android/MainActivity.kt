@@ -3,12 +3,14 @@
 package ru.challengeup.android
 
 import android.Manifest
+import android.app.TimePickerDialog
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -49,11 +51,17 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -86,6 +94,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,26 +119,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         TimeGuard.refresh(applicationContext)
-
-        val workRequest = PeriodicWorkRequestBuilder<ReminderWorker>(24, TimeUnit.HOURS).build()
-        WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
-            "daily_reminder",
-            ExistingPeriodicWorkPolicy.KEEP,
-            workRequest
-        )
+        ReminderScheduler.schedule(applicationContext)
 
         setContent {
             ImpulseTheme {
@@ -141,6 +142,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         TimeGuard.refresh(applicationContext)
+        ProgressWidgetProvider.updateAll(applicationContext)
     }
 }
 
@@ -168,6 +170,7 @@ fun ImpulseTheme(content: @Composable () -> Unit) {
 sealed class Screen {
     data object Home : Screen()
     data object Create : Screen()
+    data object Settings : Screen()
     data class Edit(val challengeId: Int) : Screen()
     data class Detail(val challengeId: Int) : Screen()
 }
@@ -185,9 +188,11 @@ private val YesterdayColor = Color(0xFFFFB74D)
 
 @Composable
 fun ImpulseApp(vm: ChallengeViewModel = viewModel()) {
-    var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    var onboardingDone by remember { mutableStateOf(ReminderScheduler.isOnboardingDone(context)) }
+    var screen by remember { mutableStateOf<Screen>(Screen.Home) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -209,11 +214,22 @@ fun ImpulseApp(vm: ChallengeViewModel = viewModel()) {
         }
     }
 
+    if (!onboardingDone) {
+        OnboardingScreen(
+            onFinish = {
+                ReminderScheduler.setOnboardingDone(context)
+                onboardingDone = true
+            }
+        )
+        return
+    }
+
     when (val s = screen) {
         is Screen.Home -> HomeScreen(
             vm = vm,
             onOpen = { id -> screen = Screen.Detail(id) },
-            onCreate = { screen = Screen.Create }
+            onCreate = { screen = Screen.Create },
+            onSettings = { screen = Screen.Settings }
         )
         is Screen.Create -> CreateChallengeScreen(
             vm = vm,
@@ -232,8 +248,267 @@ fun ImpulseApp(vm: ChallengeViewModel = viewModel()) {
             vm = vm,
             onBack = { screen = Screen.Home },
             onEdit = { screen = Screen.Edit(s.challengeId) },
-            onShare = { ch, done -> shareProgress(context, ch, done) }
+            onShare = { ch, done, stories ->
+                if (stories) shareProgressStories(context, ch, done)
+                else shareProgress(context, ch, done)
+            }
         )
+        is Screen.Settings -> SettingsScreen(
+            vm = vm,
+            onBack = { screen = Screen.Home },
+            onResetOnboarding = {
+                ReminderScheduler.resetOnboarding(context)
+                onboardingDone = false
+                screen = Screen.Home
+            }
+        )
+    }
+}
+
+@Composable
+fun OnboardingScreen(onFinish: () -> Unit) {
+    var page by remember { mutableIntStateOf(0) }
+    val pages = listOf(
+        Triple("🚀", "Добро пожаловать в Импульс", "Твой личный трекер коротких челленджей и полезных привычек. Выбирай готовую программу или создавай свою."),
+        Triple("✅", "Честная отметка каждый день", "Отмечай сегодняшний день после выполнения действия. Можно догнать вчера, а пропуск закрывается заморозкой ❄️ — будущие дни недоступны."),
+        Triple("🏆", "Серии, XP и награды", "Следи за огнём серии, собирай достижения, повышай уровень и отмечай прогресс прямо с виджета на рабочем столе.")
+    )
+    val current = pages[page]
+
+    Scaffold(
+        bottomBar = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onFinish) {
+                    Text("Пропустить")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pages.indices.forEach { i ->
+                        Box(
+                            modifier = Modifier
+                                .size(if (i == page) 10.dp else 8.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (i == page) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surfaceVariant
+                                )
+                        )
+                    }
+                }
+                Button(onClick = {
+                    if (page < pages.lastIndex) page++ else onFinish()
+                }) {
+                    Text(if (page < pages.lastIndex) "Далее" else "Начать 🚀")
+                }
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(current.first, fontSize = 96.sp)
+            Spacer(Modifier.height(24.dp))
+            Text(
+                current.second,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                current.third,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+fun SettingsScreen(
+    vm: ChallengeViewModel,
+    onBack: () -> Unit,
+    onResetOnboarding: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var hour by remember { mutableIntStateOf(ReminderScheduler.getHour(context)) }
+    var minute by remember { mutableIntStateOf(ReminderScheduler.getMinute(context)) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val json = vm.exportData()
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                    Toast.makeText(context, "Резервная копия сохранена", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Ошибка экспорта: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val text = context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                    val result = vm.importData(text)
+                    result.onSuccess { count ->
+                        Toast.makeText(context, "Импортировано вызовов: $count", Toast.LENGTH_LONG).show()
+                    }.onFailure { err ->
+                        Toast.makeText(context, "Ошибка импорта: ${err.message}", Toast.LENGTH_LONG).show()
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Ошибка чтения файла: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Настройки") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .padding(16.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Card(shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Notifications, contentDescription = null)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Напоминания", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    }
+                    Text(
+                        "Ежедневное напоминание в ${String.format(Locale.US, "%02d:%02d", hour, minute)}",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = {
+                                TimePickerDialog(
+                                    context,
+                                    { _, h, m ->
+                                        hour = h
+                                        minute = m
+                                        ReminderScheduler.setTime(context, h, m)
+                                        Toast.makeText(
+                                            context,
+                                            "Напоминание установлено на ${String.format(Locale.US, "%02d:%02d", h, m)}",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    hour,
+                                    minute,
+                                    true
+                                ).show()
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Время")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                ReminderScheduler.triggerNow(context)
+                                Toast.makeText(context, "Тестовое уведомление отправлено", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Проверить")
+                        }
+                    }
+                }
+            }
+
+            Card(shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.FileDownload, contentDescription = null)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Резервная копия", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    }
+                    Text(
+                        "Сохраните все вызовы и отметки в JSON-файл или восстановите из копии.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = { exportLauncher.launch("impulse_backup.json") },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Экспорт")
+                        }
+                        OutlinedButton(
+                            onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Импорт")
+                        }
+                    }
+                }
+            }
+
+            Card(shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.School, contentDescription = null)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Обучение и прочее", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    }
+                    OutlinedButton(
+                        onClick = onResetOnboarding,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Показать онбординг снова")
+                    }
+                    Text(
+                        "Импульс • версия 4.0",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -241,7 +516,8 @@ fun ImpulseApp(vm: ChallengeViewModel = viewModel()) {
 fun HomeScreen(
     vm: ChallengeViewModel,
     onOpen: (Int) -> Unit,
-    onCreate: () -> Unit
+    onCreate: () -> Unit,
+    onSettings: () -> Unit
 ) {
     var tab by remember { mutableIntStateOf(0) }
     val activeStats by vm.activeStats.collectAsStateWithLifecycle()
@@ -290,10 +566,16 @@ fun HomeScreen(
                 totalCompleted = totalCompleted,
                 level = level,
                 onOpen = onOpen,
+                onSettings = onSettings,
                 padding = padding
             )
             1 -> CatalogTab(activeStats = activeStats, vm = vm, padding = padding)
-            else -> AchievementsTab(level = level, achievements = achievements, padding = padding)
+            else -> AchievementsTab(
+                level = level,
+                achievements = achievements,
+                onSettings = onSettings,
+                padding = padding
+            )
         }
     }
 }
@@ -305,6 +587,7 @@ fun MyChallengesTab(
     totalCompleted: Int,
     level: UserLevel,
     onOpen: (Int) -> Unit,
+    onSettings: () -> Unit,
     padding: PaddingValues
 ) {
     var filter by remember { mutableStateOf("Активные") }
@@ -337,17 +620,26 @@ fun MyChallengesTab(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            Column {
-                Text(
-                    "Привет! 👋",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    dateStr.replaceFirstChar { it.uppercase() },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        "Привет! 👋",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        dateStr.replaceFirstChar { it.uppercase() },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onSettings) {
+                    Icon(Icons.Default.Settings, contentDescription = "Настройки")
+                }
             }
         }
 
@@ -689,6 +981,7 @@ fun CatalogTab(
 fun AchievementsTab(
     level: UserLevel,
     achievements: List<Achievement>,
+    onSettings: () -> Unit,
     padding: PaddingValues
 ) {
     val unlockedCount = achievements.count { it.unlocked }
@@ -704,17 +997,26 @@ fun AchievementsTab(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            Column {
-                Text(
-                    "Награды",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    "Открыто $unlockedCount из ${achievements.size} достижений",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        "Награды",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Открыто $unlockedCount из ${achievements.size} достижений",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onSettings) {
+                    Icon(Icons.Default.Settings, contentDescription = "Настройки")
+                }
             }
         }
 
@@ -1079,7 +1381,7 @@ fun ChallengeDetailScreen(
     vm: ChallengeViewModel,
     onBack: () -> Unit,
     onEdit: () -> Unit,
-    onShare: (Challenge, Int) -> Unit
+    onShare: (Challenge, Int, Boolean) -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
@@ -1090,6 +1392,7 @@ fun ChallengeDetailScreen(
 
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showFinishDialog by remember { mutableStateOf(false) }
+    var showShareChooser by remember { mutableStateOf(false) }
     var wasFinished by remember { mutableStateOf<Boolean?>(null) }
 
     val ch = challenge ?: return
@@ -1127,7 +1430,7 @@ fun ChallengeDetailScreen(
                             Icon(Icons.Default.Edit, contentDescription = "Редактировать")
                         }
                     }
-                    IconButton(onClick = { onShare(ch, stats.completedDays) }) {
+                    IconButton(onClick = { showShareChooser = true }) {
                         Icon(Icons.Default.Share, contentDescription = "Поделиться")
                     }
                     if (ch.isActive) {
@@ -1278,20 +1581,13 @@ fun ChallengeDetailScreen(
                         OutlinedButton(
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                vm.toggleDay(
-                                    ch.id,
-                                    stats.yesterdayIndex,
-                                    true,
-                                    stats.todayIndex
-                                )
+                                vm.toggleDay(ch.id, stats.yesterdayIndex, true, stats.todayIndex)
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp),
                             shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = YesterdayColor
-                            )
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = YesterdayColor)
                         ) {
                             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
@@ -1314,15 +1610,9 @@ fun ChallengeDetailScreen(
                             .fillMaxWidth()
                             .height(48.dp),
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = SkippedColor
-                        )
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = SkippedColor)
                     ) {
-                        Icon(
-                            Icons.Default.AcUnit,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Icon(Icons.Default.AcUnit, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
                             if (stats.todaySkipped) "Отменить заморозку сегодня"
@@ -1376,7 +1666,6 @@ fun ChallengeDetailScreen(
                             val isFuture = dayIndex > stats.todayIndex
                             val isToday = dayIndex == stats.todayIndex
                             val isYesterday = dayIndex == stats.yesterdayIndex
-                            val isPastMissed = dayIndex < stats.yesterdayIndex && !dayDone && !daySkipped
 
                             val bgColor = when {
                                 dayDone -> colors.first()
@@ -1398,12 +1687,7 @@ fun ChallengeDetailScreen(
                                     .weight(1f)
                                     .aspectRatio(1f)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(bgColor)
-                                    .then(
-                                        if (borderColor != Color.Transparent) {
-                                            Modifier.background(borderColor)
-                                        } else Modifier
-                                    )
+                                    .background(if (borderColor != Color.Transparent) borderColor else bgColor)
                                     .padding(if (borderColor != Color.Transparent) 2.dp else 0.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(bgColor)
@@ -1412,88 +1696,43 @@ fun ChallengeDetailScreen(
                                         onClick = {
                                             when {
                                                 isFuture -> {
-                                                    Toast.makeText(
-                                                        context,
-                                                        "Будущие дни отметить нельзя",
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
+                                                    Toast.makeText(context, "Будущие дни отметить нельзя", Toast.LENGTH_SHORT).show()
                                                 }
                                                 dayDone -> {
                                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    vm.toggleDay(
-                                                        ch.id,
-                                                        dayIndex,
-                                                        false,
-                                                        stats.todayIndex
-                                                    )
+                                                    vm.toggleDay(ch.id, dayIndex, false, stats.todayIndex)
                                                 }
                                                 daySkipped -> {
                                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    vm.toggleSkip(
-                                                        ch.id,
-                                                        dayIndex,
-                                                        false,
-                                                        stats.todayIndex
-                                                    )
+                                                    vm.toggleSkip(ch.id, dayIndex, false, stats.todayIndex)
                                                 }
                                                 isToday || isYesterday -> {
                                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    vm.toggleDay(
-                                                        ch.id,
-                                                        dayIndex,
-                                                        true,
-                                                        stats.todayIndex
-                                                    )
+                                                    vm.toggleDay(ch.id, dayIndex, true, stats.todayIndex)
                                                 }
                                                 else -> {
-                                                    Toast.makeText(
-                                                        context,
-                                                        "Прошлый день: удерживайте для заморозки ❄️",
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
+                                                    Toast.makeText(context, "Прошлый день: удерживайте для заморозки ❄️", Toast.LENGTH_SHORT).show()
                                                 }
                                             }
                                         },
                                         onLongClick = {
                                             when {
                                                 isFuture -> {
-                                                    Toast.makeText(
-                                                        context,
-                                                        "Будущие дни закрыты",
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
+                                                    Toast.makeText(context, "Будущие дни закрыты", Toast.LENGTH_SHORT).show()
                                                 }
                                                 dayDone -> {
-                                                    Toast.makeText(
-                                                        context,
-                                                        "День уже выполнен",
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
+                                                    Toast.makeText(context, "День уже выполнен", Toast.LENGTH_SHORT).show()
                                                 }
                                                 daySkipped -> {
                                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    vm.toggleSkip(
-                                                        ch.id,
-                                                        dayIndex,
-                                                        false,
-                                                        stats.todayIndex
-                                                    )
+                                                    vm.toggleSkip(ch.id, dayIndex, false, stats.todayIndex)
                                                 }
                                                 else -> {
                                                     if (stats.freezesLeft > 0) {
                                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        vm.toggleSkip(
-                                                            ch.id,
-                                                            dayIndex,
-                                                            true,
-                                                            stats.todayIndex
-                                                        )
+                                                        vm.toggleSkip(ch.id, dayIndex, true, stats.todayIndex)
                                                     } else {
-                                                        Toast.makeText(
-                                                            context,
-                                                            "Заморозки закончились",
-                                                            Toast.LENGTH_SHORT
-                                                        ).show()
+                                                        Toast.makeText(context, "Заморозки закончились", Toast.LENGTH_SHORT).show()
                                                     }
                                                 }
                                             }
@@ -1523,10 +1762,7 @@ fun ChallengeDetailScreen(
                                     else -> Text(
                                         "${dayIndex + 1}",
                                         fontSize = 12.sp,
-                                        fontWeight = when {
-                                            isToday || isYesterday -> FontWeight.Bold
-                                            else -> FontWeight.Normal
-                                        },
+                                        fontWeight = if (isToday || isYesterday) FontWeight.Bold else FontWeight.Normal,
                                         color = when {
                                             isToday -> colors.first()
                                             isYesterday && !dayDone && !daySkipped -> YesterdayColor
@@ -1556,6 +1792,30 @@ fun ChallengeDetailScreen(
                 Text("Удалить вызов")
             }
         }
+    }
+
+    if (showShareChooser) {
+        AlertDialog(
+            onDismissRequest = { showShareChooser = false },
+            title = { Text("Формат карточки") },
+            text = { Text("Выберите, какую карточку прогресса сгенерировать для отправки:") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showShareChooser = false
+                    onShare(ch, stats.completedDays, false)
+                }) {
+                    Text("Квадрат 1:1")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showShareChooser = false
+                    onShare(ch, stats.completedDays, true)
+                }) {
+                    Text("Сторис 9:16")
+                }
+            }
+        )
     }
 
     if (showDeleteConfirm) {
