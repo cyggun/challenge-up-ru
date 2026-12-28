@@ -69,10 +69,10 @@ class ProgressWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(R.id.widgetRoot, openPi)
 
                 if (target == null || stats == null) {
-                    views.setTextViewText(R.id.widgetTitle, "Импульс")
+                    views.setTextViewText(R.id.widgetTitle, "Againly")
                     views.setTextViewText(R.id.widgetProgress, "Нет активных вызовов")
                     views.setProgressBar(R.id.widgetBar, 100, 0, false)
-                    views.setTextViewText(R.id.widgetActionButton, "Открыть приложение")
+                    views.setTextViewText(R.id.widgetActionButton, "Открыть Againly")
                     views.setOnClickPendingIntent(R.id.widgetActionButton, openPi)
                 } else {
                     val percent = if (target.durationDays > 0)
