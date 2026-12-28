@@ -5,17 +5,22 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class ChallengeViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = AppDatabase.get(application).dao()
 
-    val activeChallenges = dao.observeActive()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val activeStats = combine(dao.observeActive(), dao.observeAllCheckIns()) { active, all ->
+        val grouped = all.groupBy { it.challengeId }
+        active.map { ch -> DateHelper.buildStats(ch, grouped[ch.id].orEmpty()) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val archivedChallenges = dao.observeArchived()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val archivedStats = combine(dao.observeArchived(), dao.observeAllCheckIns()) { archived, all ->
+        val grouped = all.groupBy { it.challengeId }
+        archived.map { ch -> DateHelper.buildStats(ch, grouped[ch.id].orEmpty()) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val totalCompleted = dao.observeTotalCompleted()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
@@ -32,11 +37,35 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
                 Challenge(
                     title = title.trim(),
                     description = description.trim().ifEmpty { "Ежедневная работа над собой" },
-                    durationDays = days,
+                    durationDays = days.coerceIn(1, 365),
                     category = category,
-                    emoji = emoji
+                    emoji = emoji,
+                    startDateMillis = DateHelper.startOfTodayMillis()
                 )
             )
+        }
+    }
+
+    fun updateChallenge(
+        id: Int,
+        title: String,
+        description: String,
+        days: Int,
+        category: String,
+        emoji: String
+    ) {
+        viewModelScope.launch {
+            val existing = dao.getByIdSync(id) ?: return@launch
+            val safeDays = days.coerceIn(1, 365)
+            val updated = existing.copy(
+                title = title.trim(),
+                description = description.trim().ifEmpty { "Ежедневная работа над собой" },
+                durationDays = safeDays,
+                category = category,
+                emoji = emoji
+            )
+            dao.update(updated)
+            dao.deleteCheckInsBeyond(id, safeDays)
         }
     }
 
