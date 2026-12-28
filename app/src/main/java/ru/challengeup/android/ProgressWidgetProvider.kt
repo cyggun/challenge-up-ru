@@ -17,6 +17,7 @@ class ProgressWidgetProvider : AppWidgetProvider() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                TimeGuard.refresh(context)
                 val dao = AppDatabase.get(context).dao()
                 val active = dao.getActiveSync()
                 val first = active.firstOrNull()
