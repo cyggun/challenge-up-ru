@@ -4,6 +4,7 @@ package ru.challengeup.android
 
 import android.Manifest
 import android.app.TimePickerDialog
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -81,6 +82,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -91,6 +93,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -128,16 +131,26 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private val pendingChallengeId = mutableStateOf<Int?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         TimeGuard.refresh(applicationContext)
-        ReminderScheduler.schedule(applicationContext)
+        pendingChallengeId.value = intent?.getIntExtra("open_challenge_id", -1)?.takeIf { it > 0 }
 
         setContent {
             AgainlyTheme {
-                AgainlyApp()
+                AgainlyApp(pendingChallengeId = pendingChallengeId)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getIntExtra("open_challenge_id", -1).takeIf { it > 0 }?.let {
+            pendingChallengeId.value = it
         }
     }
 
@@ -189,7 +202,10 @@ private val SkippedColor = Color(0xFF4FC3F7)
 private val YesterdayColor = Color(0xFFFFB74D)
 
 @Composable
-fun AgainlyApp(vm: ChallengeViewModel = viewModel()) {
+fun AgainlyApp(
+    vm: ChallengeViewModel = viewModel(),
+    pendingChallengeId: MutableState<Int?>? = null
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -216,7 +232,14 @@ fun AgainlyApp(vm: ChallengeViewModel = viewModel()) {
         }
     }
 
-    // Кнопка/жест «Назад» для вложенных экранов
+    LaunchedEffect(pendingChallengeId?.value, onboardingDone) {
+        val id = pendingChallengeId?.value
+        if (id != null && onboardingDone) {
+            screen = Screen.Detail(id)
+            pendingChallengeId.value = null
+        }
+    }
+
     BackHandler(enabled = onboardingDone && screen != Screen.Home) {
         screen = when (val s = screen) {
             is Screen.Edit -> Screen.Detail(s.challengeId)
@@ -346,6 +369,84 @@ fun OnboardingScreen(onFinish: () -> Unit) {
 }
 
 @Composable
+fun ReminderConfigSection(
+    enabled: Boolean,
+    hour: Int,
+    minute: Int,
+    frequency: String,
+    onToggle: (Boolean) -> Unit,
+    onTimeChange: (Int, Int) -> Unit,
+    onFrequencyChange: (String) -> Unit
+) {
+    val context = LocalContext.current
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Notifications, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Column {
+                    Text("Напоминать о вызове", fontWeight = FontWeight.Bold)
+                    Text(
+                        "Отдельное уведомление для этого вызова",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Switch(checked = enabled, onCheckedChange = onToggle)
+        }
+
+        if (enabled) {
+            OutlinedButton(
+                onClick = {
+                    TimePickerDialog(
+                        context,
+                        { _, h, m -> onTimeChange(h, m) },
+                        hour,
+                        minute,
+                        true
+                    ).show()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Время напоминания: ${String.format(Locale.US, "%02d:%02d", hour, minute)}",
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Text(
+                "Периодичность",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ReminderFrequency.options.forEach { (code, label) ->
+                    FilterChip(
+                        selected = frequency == code,
+                        onClick = { onFrequencyChange(code) },
+                        label = { Text(label) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun SettingsScreen(
     vm: ChallengeViewModel,
     onBack: () -> Unit,
@@ -353,8 +454,6 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var hour by remember { mutableIntStateOf(ReminderScheduler.getHour(context)) }
-    var minute by remember { mutableIntStateOf(ReminderScheduler.getMinute(context)) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -420,47 +519,21 @@ fun SettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Notifications, contentDescription = null)
                         Spacer(Modifier.width(10.dp))
-                        Text("Напоминания", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                        Text("Напоминания по вызовам", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                     }
                     Text(
-                        "Ежедневное напоминание в ${String.format(Locale.US, "%02d:%02d", hour, minute)}",
-                        style = MaterialTheme.typography.bodyMedium
+                        "Каждый вызов настраивается отдельно: откройте вызов, включите тумблер «Напоминать о вызове», выберите время и периодичность.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = {
-                                TimePickerDialog(
-                                    context,
-                                    { _, h, m ->
-                                        hour = h
-                                        minute = m
-                                        ReminderScheduler.setTime(context, h, m)
-                                        Toast.makeText(
-                                            context,
-                                            "Напоминание установлено на ${String.format(Locale.US, "%02d:%02d", h, m)}",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    },
-                                    hour,
-                                    minute,
-                                    true
-                                ).show()
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Время")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                ReminderScheduler.triggerNow(context)
-                                Toast.makeText(context, "Тестовое уведомление отправлено", Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Проверить")
-                        }
+                    OutlinedButton(
+                        onClick = {
+                            ReminderScheduler.triggerTestNow(context)
+                            Toast.makeText(context, "Тестовое уведомление отправлено", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Отправить тестовое уведомление")
                     }
                 }
             }
@@ -512,7 +585,7 @@ fun SettingsScreen(
                         Text("Показать онбординг Againly снова")
                     }
                     Text(
-                        "Againly • версия 4.1",
+                        "Againly • версия 4.2",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1262,6 +1335,10 @@ fun CreateChallengeScreen(
     var days by remember { mutableIntStateOf(21) }
     var category by remember { mutableStateOf("Привычка") }
     var emoji by remember { mutableStateOf("🎯") }
+    var reminderEnabled by remember { mutableStateOf(false) }
+    var reminderHour by remember { mutableIntStateOf(20) }
+    var reminderMinute by remember { mutableIntStateOf(0) }
+    var reminderFrequency by remember { mutableStateOf(ReminderFrequency.DAILY) }
     var initialized by remember { mutableStateOf(editId == null) }
 
     val existingFlow = remember(editId) {
@@ -1277,6 +1354,10 @@ fun CreateChallengeScreen(
             days = ex.durationDays
             category = ex.category
             emoji = ex.emoji
+            reminderEnabled = ex.reminderEnabled
+            reminderHour = ex.reminderHour
+            reminderMinute = ex.reminderMinute
+            reminderFrequency = ex.reminderFrequency
             initialized = true
         }
     }
@@ -1381,12 +1462,50 @@ fun CreateChallengeScreen(
                 valueRange = 7f..90f
             )
 
+            Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Box(Modifier.padding(14.dp)) {
+                    ReminderConfigSection(
+                        enabled = reminderEnabled,
+                        hour = reminderHour,
+                        minute = reminderMinute,
+                        frequency = reminderFrequency,
+                        onToggle = { reminderEnabled = it },
+                        onTimeChange = { h, m ->
+                            reminderHour = h
+                            reminderMinute = m
+                        },
+                        onFrequencyChange = { reminderFrequency = it }
+                    )
+                }
+            }
+
             Button(
                 onClick = {
                     if (editId == null) {
-                        vm.createChallenge(title, description, days, category, emoji)
+                        vm.createChallenge(
+                            title = title,
+                            description = description,
+                            days = days,
+                            category = category,
+                            emoji = emoji,
+                            reminderEnabled = reminderEnabled,
+                            reminderHour = reminderHour,
+                            reminderMinute = reminderMinute,
+                            reminderFrequency = reminderFrequency
+                        )
                     } else {
-                        vm.updateChallenge(editId, title, description, days, category, emoji)
+                        vm.updateChallenge(
+                            id = editId,
+                            title = title,
+                            description = description,
+                            days = days,
+                            category = category,
+                            emoji = emoji,
+                            reminderEnabled = reminderEnabled,
+                            reminderHour = reminderHour,
+                            reminderMinute = reminderMinute,
+                            reminderFrequency = reminderFrequency
+                        )
                     }
                     onDone()
                 },
@@ -1571,6 +1690,46 @@ fun ChallengeDetailScreen(
                         InfoRow("🏅 Рекорд", "${stats.bestStreak} дн.")
                         InfoRow("✅ Выполнено", "${stats.completedDays}")
                         InfoRow("❄️ Заморозки", "${stats.freezesLeft} из $MAX_FREEZES_PER_CHALLENGE")
+                    }
+                }
+            }
+
+            if (ch.isActive) {
+                Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                    Box(Modifier.padding(16.dp)) {
+                        ReminderConfigSection(
+                            enabled = ch.reminderEnabled,
+                            hour = ch.reminderHour,
+                            minute = ch.reminderMinute,
+                            frequency = ch.reminderFrequency,
+                            onToggle = { enabled ->
+                                vm.updateReminder(
+                                    ch.id,
+                                    enabled,
+                                    ch.reminderHour,
+                                    ch.reminderMinute,
+                                    ch.reminderFrequency
+                                )
+                            },
+                            onTimeChange = { h, m ->
+                                vm.updateReminder(
+                                    ch.id,
+                                    true,
+                                    h,
+                                    m,
+                                    ch.reminderFrequency
+                                )
+                            },
+                            onFrequencyChange = { freq ->
+                                vm.updateReminder(
+                                    ch.id,
+                                    true,
+                                    ch.reminderHour,
+                                    ch.reminderMinute,
+                                    freq
+                                )
+                            }
+                        )
                     }
                 }
             }
