@@ -152,16 +152,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import nl.dionsegijn.konfetti.compose.KonfettiView
-import nl.dionsegijn.konfetti.compose.OnParticleSystemUpdateListener
-import nl.dionsegijn.konfetti.models.Position
-import nl.dionsegijn.konfetti.models.Shape
-import nl.dionsegijn.konfetti.models.Size
-import nl.dionsegijn.konfetti.models.emitter.DurationEmitter
-import nl.dionsegijn.konfetti.models.emitter.Emit
-import nl.dionsegijn.konfetti.models.emitter.Rate
-import nl.dionsegijn.konfetti.models.emitter.emission
-import nl.dionsegijn.konfetti.models.emitter.emissionRate
-import nl.dionsegijn.konfetti.models.emitter.emitter
+import nl.dionsegijn.konfetti.core.Party
+import nl.dionsegijn.konfetti.core.Position
+import nl.dionsegijn.konfetti.core.emitter.Emitter
+import nl.dionsegijn.konfetti.core.models.Shape
+import nl.dionsegijn.konfetti.core.models.Size
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -1875,6 +1870,26 @@ fun ChallengeDetailScreen(
         wasFinished = stats.isFinished
     }
 
+    val confettiParty = remember {
+        Party(
+            speed = 0f,
+            maxSpeed = 30f,
+            damping = 0.9f,
+            spread = 360,
+            colors = listOf(
+                0xFFFFD166.toInt(),
+                0xFFFF6B6B.toInt(),
+                0xFF00B894.toInt(),
+                0xFF6C5CE7.toInt(),
+                0xFF0984E3.toInt()
+            ),
+            shapes = listOf(Shape.Square, Shape.Circle),
+            size = listOf(Size(12), Size(8), Size(16)),
+            position = Position.Relative(0.5, 0.3),
+            emitter = Emitter(duration = 3, TimeUnit.SECONDS).perSecond(100)
+        )
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
@@ -2321,4 +2336,60 @@ fun ChallengeDetailScreen(
                 text = { Text("Выберите, какую карточку прогресса сгенерировать для отправки:") },
                 confirmButton = {
                     TextButton(onClick = {
-                        showShareChooser = fals
+                        showShareChooser = false
+                        onShare(ch, stats.completedDays, false)
+                    }) {
+                        Text("Квадрат 1:1")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showShareChooser = false
+                        onShare(ch, stats.completedDays, true)
+                    }) {
+                        Text("Сторис 9:16")
+                    }
+                }
+            )
+        }
+
+        if (showDeleteConfirm) {
+            AlertDialog(
+                onDismissRequest = { showDeleteConfirm = false },
+                title = { Text("Удалить вызов?") },
+                text = { Text("Весь прогресс по этому вызову будет удалён безвозвратно.") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showDeleteConfirm = false
+                            vm.deleteChallenge(ch.id)
+                            onBack()
+                        }
+                    ) {
+                        Text("Удалить", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDeleteConfirm = false }) {
+                        Text("Отмена")
+                    }
+                }
+            )
+        }
+
+        if (showFinishDialog) {
+            KonfettiView(
+                modifier = Modifier.fillMaxSize(),
+                parties = listOf(confettiParty)
+            )
+
+            AlertDialog(
+                onDismissRequest = { showFinishDialog = false },
+                icon = { Text("🎉🏆🎉", fontSize = 34.sp) },
+                title = { Text("Вызов пройден!", fontWeight = FontWeight.ExtraBold) },
+                text = {
+                    Text(
+                        "Ты дошёл до конца «${ch.title}»!\n" +
+                            "Отметок: ${stats.completedDays} из ${ch.durationDays}\n" +
+                            "Лучшая серия: ${stats.bestStreak} дн.\n" +
+                            "Бонус: +$XP_
