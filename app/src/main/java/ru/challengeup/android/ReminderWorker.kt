@@ -32,7 +32,7 @@ class ReminderWorker(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 "reminder_channel",
-                "Напоминания «Импульс»",
+                "Напоминания Againly",
                 NotificationManager.IMPORTANCE_DEFAULT
             )
             nm.createNotificationChannel(channel)
@@ -51,9 +51,9 @@ class ReminderWorker(
         ]
 
         val title = if (stats.todayDone) {
-            "${first.emoji} ${first.title} — сегодня отмечено ✓"
+            "Againly · ${first.emoji} ${first.title} — сегодня отмечено ✓"
         } else {
-            "${first.emoji} ${first.title} — день $dayNumber"
+            "Againly · ${first.emoji} ${first.title} — день $dayNumber"
         }
 
         val body = buildString {
@@ -63,7 +63,7 @@ class ReminderWorker(
                 append(" Серия: ${stats.currentStreak} 🔥")
             }
             if (!stats.todayDone) {
-                append("\nНе забудь отметить сегодняшний день.")
+                append("\nНе забудь отметить сегодняшний день в Againly.")
             }
         }
 
