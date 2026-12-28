@@ -1,9 +1,11 @@
 package ru.challengeup.android
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
@@ -12,12 +14,31 @@ import kotlinx.coroutines.launch
 class ChallengeViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = AppDatabase.get(application).dao()
 
-    val activeStats = combine(dao.observeActive(), dao.observeAllCheckIns()) { active, all ->
+    private val timeTick = MutableStateFlow(TimeGuard.effectiveTodayEpochDay)
+
+    init {
+        refreshTime(application)
+    }
+
+    fun refreshTime(context: Context) {
+        TimeGuard.refresh(context)
+        timeTick.value = TimeGuard.effectiveTodayEpochDay
+    }
+
+    val activeStats = combine(
+        dao.observeActive(),
+        dao.observeAllCheckIns(),
+        timeTick
+    ) { active, all, _ ->
         val grouped = all.groupBy { it.challengeId }
         active.map { ch -> DateHelper.buildStats(ch, grouped[ch.id].orEmpty()) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val archivedStats = combine(dao.observeArchived(), dao.observeAllCheckIns()) { archived, all ->
+    val archivedStats = combine(
+        dao.observeArchived(),
+        dao.observeAllCheckIns(),
+        timeTick
+    ) { archived, all, _ ->
         val grouped = all.groupBy { it.challengeId }
         archived.map { ch -> DateHelper.buildStats(ch, grouped[ch.id].orEmpty()) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -25,7 +46,11 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
     val totalCompleted = dao.observeTotalCompleted()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    val userLevel = combine(dao.observeAll(), dao.observeAllCheckIns()) { challenges, allCheckIns ->
+    val userLevel = combine(
+        dao.observeAll(),
+        dao.observeAllCheckIns(),
+        timeTick
+    ) { challenges, allCheckIns, _ ->
         val grouped = allCheckIns.groupBy { it.challengeId }
         val totalDone = allCheckIns.count { it.completed }
         val finishedCount = challenges.count { ch ->
@@ -34,7 +59,11 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
         DateHelper.calculateUserLevel(totalDone, finishedCount)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserLevel(1, 0, 0, 100, 0f))
 
-    val achievements = combine(dao.observeAll(), dao.observeAllCheckIns()) { challenges, allCheckIns ->
+    val achievements = combine(
+        dao.observeAll(),
+        dao.observeAllCheckIns(),
+        timeTick
+    ) { challenges, allCheckIns, _ ->
         DateHelper.buildAchievements(challenges, allCheckIns)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -96,7 +125,9 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun observeCheckIns(id: Int): Flow<List<CheckIn>> = dao.observeCheckIns(id)
 
-    fun toggleDay(challengeId: Int, dayIndex: Int, completed: Boolean) {
+    fun toggleDay(challengeId: Int, dayIndex: Int, completed: Boolean, todayIndex: Int) {
+        if (dayIndex > todayIndex) return
+        if (completed && dayIndex < todayIndex - 1) return
         viewModelScope.launch {
             dao.upsertCheckIn(
                 CheckIn(
@@ -109,15 +140,17 @@ class ChallengeViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun toggleSkip(challengeId: Int, dayIndex: Int, skip: Boolean) {
+    fun toggleSkip(challengeId: Int, dayIndex: Int, skip: Boolean, todayIndex: Int) {
+        if (dayIndex > todayIndex) return
         viewModelScope.launch {
             if (skip) {
                 val existing = dao.getCheckInsSync(challengeId)
-                val currentSkipped = existing
+                val alreadySkippedCount = existing
                     .filter { it.skipped && !it.completed && it.dayIndex != dayIndex }
                     .map { it.dayIndex }
                     .toSet()
-                if (currentSkipped.size >= MAX_FREEZES_PER_CHALLENGE) return@launch
+                    .size
+                if (alreadySkippedCount >= MAX_FREEZES_PER_CHALLENGE) return@launch
             }
             dao.upsertCheckIn(
                 CheckIn(
