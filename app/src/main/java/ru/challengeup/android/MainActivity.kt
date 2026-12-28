@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -56,7 +57,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.animateItemPlacement
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -115,6 +115,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -144,6 +145,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -232,6 +234,9 @@ fun AgainlyApp(
     var onboardingDone by remember { mutableStateOf(ReminderScheduler.isOnboardingDone(context)) }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
 
+    var predictiveScale by remember { mutableFloatStateOf(1f) }
+    var predictiveOffsetX by remember { mutableFloatStateOf(0f) }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -260,13 +265,6 @@ fun AgainlyApp(
         }
     }
 
-    BackHandler(enabled = onboardingDone && screen != Screen.Home) {
-        screen = when (val s = screen) {
-            is Screen.Edit -> Screen.Detail(s.challengeId)
-            else -> Screen.Home
-        }
-    }
-
     if (!onboardingDone) {
         OnboardingScreen(
             onFinish = {
@@ -275,6 +273,31 @@ fun AgainlyApp(
             }
         )
         return
+    }
+
+    PredictiveBackHandler(enabled = screen != Screen.Home) { progressFlow ->
+        try {
+            progressFlow.collect { backEvent ->
+                predictiveScale = 1f - backEvent.progress * 0.12f
+                predictiveOffsetX = backEvent.progress * 120f
+            }
+            predictiveScale = 1f
+            predictiveOffsetX = 0f
+            screen = when (val s = screen) {
+                is Screen.Edit -> Screen.Detail(s.challengeId)
+                else -> Screen.Home
+            }
+        } catch (e: CancellationException) {
+            predictiveScale = 1f
+            predictiveOffsetX = 0f
+        }
+    }
+
+    BackHandler(enabled = screen != Screen.Home) {
+        screen = when (val s = screen) {
+            is Screen.Edit -> Screen.Detail(s.challengeId)
+            else -> Screen.Home
+        }
     }
 
     AnimatedContent(
@@ -289,7 +312,14 @@ fun AgainlyApp(
                     (slideOutHorizontally(tween(220)) { -it / 3 } + fadeOut(tween(180)))
             }
         },
-        label = "screen"
+        label = "screen",
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                scaleX = predictiveScale
+                scaleY = predictiveScale
+                translationX = predictiveOffsetX
+            }
     ) { s ->
         when (s) {
             is Screen.Home -> HomeScreen(
@@ -664,7 +694,7 @@ fun SettingsScreen(
                             Text("Показать онбординг Againly снова")
                         }
                         Text(
-                            "Againly • версия 4.3",
+                            "Againly • версия 4.4",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -686,11 +716,29 @@ fun HomeScreen(
     var lastBackPress by remember { mutableLongStateOf(0L) }
     val context = LocalContext.current
 
+    var predictiveTabScale by remember { mutableFloatStateOf(1f) }
+    var predictiveTabOffsetX by remember { mutableFloatStateOf(0f) }
+
     val activeStats by vm.activeStats.collectAsStateWithLifecycle()
     val archivedStats by vm.archivedStats.collectAsStateWithLifecycle()
     val totalCompleted by vm.totalCompleted.collectAsStateWithLifecycle()
     val level by vm.userLevel.collectAsStateWithLifecycle()
     val achievements by vm.achievements.collectAsStateWithLifecycle()
+
+    PredictiveBackHandler(enabled = tab != 0) { progressFlow ->
+        try {
+            progressFlow.collect { backEvent ->
+                predictiveTabScale = 1f - backEvent.progress * 0.08f
+                predictiveTabOffsetX = backEvent.progress * 80f
+            }
+            predictiveTabScale = 1f
+            predictiveTabOffsetX = 0f
+            tab = 0
+        } catch (e: CancellationException) {
+            predictiveTabScale = 1f
+            predictiveTabOffsetX = 0f
+        }
+    }
 
     BackHandler {
         if (tab != 0) {
@@ -755,7 +803,13 @@ fun HomeScreen(
                     (fadeOut(tween(180)) + slideOutHorizontally(tween(180)) { if (forward) -it / 5 else it / 5 })
             },
             label = "tabs",
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = predictiveTabScale
+                    scaleY = predictiveTabScale
+                    translationX = predictiveTabOffsetX
+                }
         ) { t ->
             when (t) {
                 0 -> MyChallengesTab(
@@ -1000,7 +1054,7 @@ fun MyChallengesTab(
                 ActiveChallengeCard(
                     stat = stat,
                     onOpen = onOpen,
-                    modifier = Modifier.animateItemPlacement()
+                    modifier = Modifier.animateItem()
                 )
             }
         }
@@ -1190,7 +1244,7 @@ fun CatalogTab(
                 preset = preset,
                 alreadyActive = alreadyActive,
                 onStart = { if (!alreadyActive) vm.startFromPreset(preset) },
-                modifier = Modifier.animateItemPlacement()
+                modifier = Modifier.animateItem()
             )
         }
     }
@@ -1299,7 +1353,7 @@ fun AchievementsTab(
         items(achievements, key = { it.id }) { ach ->
             AchievementCard(
                 ach = ach,
-                modifier = Modifier.animateItemPlacement()
+                modifier = Modifier.animateItem()
             )
         }
     }
