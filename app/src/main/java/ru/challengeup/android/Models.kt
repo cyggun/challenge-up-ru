@@ -11,10 +11,17 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+
+const val MAX_FREEZES_PER_CHALLENGE = 3
+const val XP_PER_DAY = 10
+const val XP_PER_FINISHED_CHALLENGE = 50
+const val XP_PER_LEVEL = 100
 
 @Entity(tableName = "challenges")
 data class Challenge(
@@ -33,6 +40,7 @@ data class CheckIn(
     val challengeId: Int,
     val dayIndex: Int,
     val completed: Boolean,
+    val skipped: Boolean = false,
     val timestamp: Long = System.currentTimeMillis()
 )
 
@@ -47,11 +55,32 @@ data class PresetChallenge(
 data class ChallengeWithStats(
     val challenge: Challenge,
     val completedDays: Int,
+    val skippedDays: Int,
+    val freezesLeft: Int,
     val currentStreak: Int,
     val bestStreak: Int,
     val todayIndex: Int,
     val todayDone: Boolean,
+    val todaySkipped: Boolean,
     val isFinished: Boolean
+)
+
+data class UserLevel(
+    val level: Int,
+    val xp: Int,
+    val xpInLevel: Int,
+    val xpNeeded: Int,
+    val progress: Float
+)
+
+data class Achievement(
+    val id: String,
+    val title: String,
+    val description: String,
+    val emoji: String,
+    val unlocked: Boolean,
+    val progressText: String,
+    val progressFraction: Float
 )
 
 object DateHelper {
@@ -69,50 +98,241 @@ object DateHelper {
             .toInstant()
             .toEpochMilli()
 
+    fun hourOfDay(millis: Long): Int =
+        Instant.ofEpochMilli(millis)
+            .atZone(ZoneId.systemDefault())
+            .hour
+
     fun todayIndex(startDateMillis: Long, durationDays: Int): Int {
         val diff = (todayEpochDay() - millisToEpochDay(startDateMillis)).toInt()
         return diff.coerceIn(0, (durationDays - 1).coerceAtLeast(0))
     }
 
-    fun calculateCurrentStreak(completedSet: Set<Int>, todayIdx: Int): Int {
-        var cursor = if (completedSet.contains(todayIdx)) todayIdx else todayIdx - 1
+    fun calculateCurrentStreak(
+        completedSet: Set<Int>,
+        skippedSet: Set<Int>,
+        todayIdx: Int
+    ): Int {
+        var cursor = todayIdx
+        if (!completedSet.contains(todayIdx) && !skippedSet.contains(todayIdx)) {
+            cursor = todayIdx - 1
+        }
         var streak = 0
-        while (cursor >= 0 && completedSet.contains(cursor)) {
-            streak++
-            cursor--
+        while (cursor >= 0) {
+            if (completedSet.contains(cursor)) {
+                streak++
+                cursor--
+            } else if (skippedSet.contains(cursor)) {
+                cursor-- // заморозка не рвёт серию, но и не добавляет день
+            } else {
+                break
+            }
         }
         return streak
     }
 
-    fun calculateBestStreak(completedSet: Set<Int>): Int {
+    fun calculateBestStreak(
+        completedSet: Set<Int>,
+        skippedSet: Set<Int>,
+        durationDays: Int
+    ): Int {
         if (completedSet.isEmpty()) return 0
         var best = 0
         var current = 0
-        var prev = -2
-        for (day in completedSet.sorted()) {
-            if (day == prev + 1) current++ else current = 1
-            if (current > best) best = current
-            prev = day
+        for (i in 0 until durationDays) {
+            when {
+                completedSet.contains(i) -> current++
+                skippedSet.contains(i) -> { /* нейтральный мост */ }
+                else -> {
+                    if (current > best) best = current
+                    current = 0
+                }
+            }
         }
+        if (current > best) best = current
         return best
     }
 
     fun buildStats(challenge: Challenge, checkIns: List<CheckIn>): ChallengeWithStats {
         val completedSet = checkIns.filter { it.completed }.map { it.dayIndex }.toSet()
+        val skippedSet = checkIns
+            .filter { it.skipped && !it.completed }
+            .map { it.dayIndex }
+            .toSet()
+
         val todayIdx = todayIndex(challenge.startDateMillis, challenge.durationDays)
         val completed = completedSet.size.coerceAtMost(challenge.durationDays)
-        val current = calculateCurrentStreak(completedSet, todayIdx)
-        val best = calculateBestStreak(completedSet)
+        val skippedCount = skippedSet.size
+        val freezesLeft = (MAX_FREEZES_PER_CHALLENGE - skippedCount).coerceAtLeast(0)
+        val current = calculateCurrentStreak(completedSet, skippedSet, todayIdx)
+        val best = calculateBestStreak(completedSet, skippedSet, challenge.durationDays)
         val todayDone = completedSet.contains(todayIdx)
+        val todaySkipped = skippedSet.contains(todayIdx)
         val finished = challenge.durationDays > 0 && completedSet.size >= challenge.durationDays
+
         return ChallengeWithStats(
             challenge = challenge,
             completedDays = completed,
+            skippedDays = skippedCount,
+            freezesLeft = freezesLeft,
             currentStreak = current,
             bestStreak = best,
             todayIndex = todayIdx,
             todayDone = todayDone,
+            todaySkipped = todaySkipped,
             isFinished = finished
+        )
+    }
+
+    fun calculateUserLevel(totalCompleted: Int, finishedChallenges: Int): UserLevel {
+        val xp = totalCompleted * XP_PER_DAY + finishedChallenges * XP_PER_FINISHED_CHALLENGE
+        val level = (xp / XP_PER_LEVEL) + 1
+        val xpInLevel = xp % XP_PER_LEVEL
+        val progress = xpInLevel.toFloat() / XP_PER_LEVEL
+        return UserLevel(
+            level = level,
+            xp = xp,
+            xpInLevel = xpInLevel,
+            xpNeeded = XP_PER_LEVEL,
+            progress = progress
+        )
+    }
+
+    fun buildAchievements(
+        allChallenges: List<Challenge>,
+        allCheckIns: List<CheckIn>
+    ): List<Achievement> {
+        val completedCheckIns = allCheckIns.filter { it.completed }
+        val totalDone = completedCheckIns.size
+        val grouped = allCheckIns.groupBy { it.challengeId }
+
+        var maxStreak = 0
+        var finishedCount = 0
+        allChallenges.forEach { ch ->
+            val list = grouped[ch.id].orEmpty()
+            val stats = buildStats(ch, list)
+            if (stats.bestStreak > maxStreak) maxStreak = stats.bestStreak
+            if (stats.isFinished) finishedCount++
+        }
+
+        val activeCount = allChallenges.count { it.isActive && !buildStats(it, grouped[it.id].orEmpty()).isFinished }
+        val totalChallenges = allChallenges.size
+        val usedFreeze = allCheckIns.any { it.skipped && !it.completed }
+        val earlyBird = completedCheckIns.any { hourOfDay(it.timestamp) < 8 }
+        val nightOwl = completedCheckIns.any { hourOfDay(it.timestamp) >= 22 }
+
+        fun frac(current: Int, target: Int): Float =
+            (current.toFloat() / target).coerceIn(0f, 1f)
+
+        return listOf(
+            Achievement(
+                id = "first_step",
+                title = "Первый шаг",
+                description = "Отметь первый выполненный день",
+                emoji = "👣",
+                unlocked = totalDone >= 1,
+                progressText = "${totalDone.coerceAtMost(1)}/1",
+                progressFraction = frac(totalDone, 1)
+            ),
+            Achievement(
+                id = "warmup",
+                title = "Разогрев",
+                description = "Сделай 3 отметки",
+                emoji = "🔥",
+                unlocked = totalDone >= 3,
+                progressText = "${totalDone.coerceAtMost(3)}/3",
+                progressFraction = frac(totalDone, 3)
+            ),
+            Achievement(
+                id = "week_streak",
+                title = "Неделя силы",
+                description = "Держи серию 7 дней подряд",
+                emoji = "⚡",
+                unlocked = maxStreak >= 7,
+                progressText = "${maxStreak.coerceAtMost(7)}/7",
+                progressFraction = frac(maxStreak, 7)
+            ),
+            Achievement(
+                id = "month_streak",
+                title = "Месяц дисциплины",
+                description = "Держи серию 30 дней подряд",
+                emoji = "👑",
+                unlocked = maxStreak >= 30,
+                progressText = "${maxStreak.coerceAtMost(30)}/30",
+                progressFraction = frac(maxStreak, 30)
+            ),
+            Achievement(
+                id = "multitask",
+                title = "Многозадачность",
+                description = "Веди 3 активных вызова одновременно",
+                emoji = "🎯",
+                unlocked = activeCount >= 3,
+                progressText = "${activeCount.coerceAtMost(3)}/3",
+                progressFraction = frac(activeCount, 3)
+            ),
+            Achievement(
+                id = "early_bird",
+                title = "Ранняя пташка",
+                description = "Отметь день до 08:00 утра",
+                emoji = "🌅",
+                unlocked = earlyBird,
+                progressText = if (earlyBird) "Готово" else "0/1",
+                progressFraction = if (earlyBird) 1f else 0f
+            ),
+            Achievement(
+                id = "night_owl",
+                title = "Полуночник",
+                description = "Отметь день после 22:00",
+                emoji = "🌙",
+                unlocked = nightOwl,
+                progressText = if (nightOwl) "Готово" else "0/1",
+                progressFraction = if (nightOwl) 1f else 0f
+            ),
+            Achievement(
+                id = "freeze_master",
+                title = "Мастер паузы",
+                description = "Используй заморозку дня, чтобы не сорвать серию",
+                emoji = "❄️",
+                unlocked = usedFreeze,
+                progressText = if (usedFreeze) "Готово" else "0/1",
+                progressFraction = if (usedFreeze) 1f else 0f
+            ),
+            Achievement(
+                id = "willpower_50",
+                title = "Железная воля",
+                description = "Сделай 50 отметок всего",
+                emoji = "💪",
+                unlocked = totalDone >= 50,
+                progressText = "${totalDone.coerceAtMost(50)}/50",
+                progressFraction = frac(totalDone, 50)
+            ),
+            Achievement(
+                id = "century",
+                title = "Сотня",
+                description = "Сделай 100 отметок всего",
+                emoji = "💯",
+                unlocked = totalDone >= 100,
+                progressText = "${totalDone.coerceAtMost(100)}/100",
+                progressFraction = frac(totalDone, 100)
+            ),
+            Achievement(
+                id = "finisher",
+                title = "Финишёр",
+                description = "Пройди хотя бы один вызов до конца",
+                emoji = "🏆",
+                unlocked = finishedCount >= 1,
+                progressText = "${finishedCount.coerceAtMost(1)}/1",
+                progressFraction = frac(finishedCount, 1)
+            ),
+            Achievement(
+                id = "collector",
+                title = "Коллекционер",
+                description = "Создай или начни 5 вызовов",
+                emoji = "📦",
+                unlocked = totalChallenges >= 5,
+                progressText = "${totalChallenges.coerceAtMost(5)}/5",
+                progressFraction = frac(totalChallenges, 5)
+            )
         )
     }
 }
@@ -159,6 +379,9 @@ interface ChallengeDao {
     @Query("SELECT * FROM challenges WHERE isActive = 0 ORDER BY startDateMillis DESC")
     fun observeArchived(): Flow<List<Challenge>>
 
+    @Query("SELECT * FROM challenges ORDER BY startDateMillis DESC")
+    fun observeAll(): Flow<List<Challenge>>
+
     @Query("SELECT * FROM challenges WHERE id = :id")
     fun observeById(id: Int): Flow<Challenge?>
 
@@ -202,7 +425,7 @@ interface ChallengeDao {
     suspend fun deleteCheckInsBeyond(id: Int, maxDay: Int)
 }
 
-@Database(entities = [Challenge::class, CheckIn::class], version = 2, exportSchema = false)
+@Database(entities = [Challenge::class, CheckIn::class], version = 3, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): ChallengeDao
 
@@ -210,13 +433,20 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE checkins ADD COLUMN skipped INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "impulse.db"
-                ).fallbackToDestructiveMigration()
+                ).addMigrations(MIGRATION_2_3)
+                    .fallbackToDestructiveMigration()
                     .build().also { INSTANCE = it }
             }
     }
