@@ -1,71 +1,85 @@
 package ru.challengeup.android
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
+import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
 import java.util.Calendar
-import java.util.concurrent.TimeUnit
 
-object ReminderScheduler {
-    private const val PREFS = "impulse_settings"
-    private const val KEY_HOUR = "reminder_hour"
-    private const val KEY_MINUTE = "reminder_minute"
-    private const val KEY_ONBOARDING = "onboarding_done"
-    private const val WORK_NAME = "daily_reminder"
+class ReminderWorker(
+    context: Context,
+    params: WorkerParameters
+) : CoroutineWorker(context, params) {
 
-    fun getHour(context: Context): Int =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_HOUR, 20)
+    override suspend fun doWork(): Result {
+        TimeGuard.refresh(applicationContext)
 
-    fun getMinute(context: Context): Int =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_MINUTE, 0)
+        val dao = AppDatabase.get(applicationContext).dao()
+        val active = dao.getActiveSync()
+        if (active.isEmpty()) return Result.success()
 
-    fun isOnboardingDone(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ONBOARDING, false)
+        val first = active.first()
+        val checkIns = dao.getCheckInsSync(first.id)
+        val stats = DateHelper.buildStats(first, checkIns)
+        val dayNumber = stats.todayIndex + 1
 
-    fun setOnboardingDone(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_ONBOARDING, true).apply()
-    }
+        val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                "reminder_channel",
+                "Напоминания Againly",
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
+            nm.createNotificationChannel(channel)
+        }
 
-    fun resetOnboarding(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_ONBOARDING, false).apply()
-    }
+        val intent = Intent(applicationContext, MainActivity::class.java)
+        val pi = PendingIntent.getActivity(
+            applicationContext,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
-    fun setTime(context: Context, hour: Int, minute: Int) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putInt(KEY_HOUR, hour)
-            .putInt(KEY_MINUTE, minute)
-            .apply()
-        schedule(context)
-    }
+        val quote = Motivation.quotes[
+            Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % Motivation.quotes.size
+        ]
 
-    fun schedule(context: Context) {
-        val now = Calendar.getInstance()
-        val target = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, getHour(context))
-            set(Calendar.MINUTE, getMinute(context))
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            if (timeInMillis <= now.timeInMillis) {
-                add(Calendar.DAY_OF_YEAR, 1)
+        val title = if (stats.todayDone) {
+            "Againly · ${first.emoji} ${first.title} — сегодня отмечено ✓"
+        } else {
+            "Againly · ${first.emoji} ${first.title} — день $dayNumber"
+        }
+
+        val body = buildString {
+            append(quote)
+            append("\n\nПрогресс: ${stats.completedDays} из ${first.durationDays} дней.")
+            if (stats.currentStreak > 0) {
+                append(" Серия: ${stats.currentStreak} 🔥")
+            }
+            if (!stats.todayDone) {
+                append("\nНе забудь отметить сегодняшний день в Againly.")
             }
         }
-        val delay = (target.timeInMillis - now.timeInMillis).coerceAtLeast(1000L)
-        val request = PeriodicWorkRequestBuilder<ReminderWorker>(24, TimeUnit.HOURS)
-            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
-            .build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            WORK_NAME,
-            ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
-            request
-        )
-    }
 
-    fun triggerNow(context: Context) {
-        val req = OneTimeWorkRequestBuilder<ReminderWorker>().build()
-        WorkManager.getInstance(context).enqueue(req)
+        val notification = NotificationCompat.Builder(applicationContext, "reminder_channel")
+            .setSmallIcon(R.drawable.ic_stat_impulse)
+            .setContentTitle(title)
+            .setContentText(quote)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+
+        try {
+            nm.notify(1001, notification)
+        } catch (_: SecurityException) { }
+
+        return Result.success()
     }
 }
