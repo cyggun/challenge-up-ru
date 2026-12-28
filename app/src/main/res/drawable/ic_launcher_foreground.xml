@@ -4,17 +4,17 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Круговая стрелка цикла (270 градусов) -->
+    <!-- Круговая дуга цикла (разомкнута справа вверху) -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFF"
         android:strokeWidth="7"
         android:strokeLineCap="round"
-        android:pathData="M70.97,70.97 A24,24 0 1,1 70.97,37.03" />
-    <!-- Наконечник стрелки -->
+        android:pathData="M73.7,50.5 A20,20 0 1,1 54,34" />
+    <!-- Наконечник стрелки по касательной вверху, направлен вправо -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M82,43 L65,33.5 L71,53 Z" />
+        android:pathData="M71.5,34 L52,23 L52,45 Z" />
     <!-- Галочка внутри цикла -->
     <path
         android:fillColor="#00000000"
@@ -22,5 +22,5 @@
         android:strokeWidth="7"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M43,54.5 L50.5,62 L65,45.5" />
+        android:pathData="M42,56.5 L49.5,64 L62.5,49" />
 </vector>
