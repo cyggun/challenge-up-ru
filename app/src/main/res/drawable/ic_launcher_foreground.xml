@@ -4,16 +4,23 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Древко стрелки строго по оси x+y=108 под 45° -->
+    <!-- Круговая стрелка цикла (270 градусов) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:pathData="M70.97,70.97 A24,24 0 1,1 70.97,37.03" />
+    <!-- Наконечник стрелки -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M31,71 L61,41 L67,47 L37,77 Z" />
-    <!-- Наконечник: прямой угол, гипотенуза перпендикулярна древку -->
+        android:pathData="M82,43 L65,33.5 L71,53 Z" />
+    <!-- Галочка внутри цикла -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M78,30 L50,30 L78,58 Z" />
-    <!-- Золотая искра -->
-    <path
-        android:fillColor="#FFD166"
-        android:pathData="M38,40 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+        android:fillColor="#00000000"
+        android:strokeColor="#FFD166"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M43,54.5 L50.5,62 L65,45.5" />
 </vector>
