@@ -10,7 +10,11 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 @Entity(tableName = "challenges")
 data class Challenge(
@@ -39,6 +43,79 @@ data class PresetChallenge(
     val category: String,
     val emoji: String
 )
+
+data class ChallengeWithStats(
+    val challenge: Challenge,
+    val completedDays: Int,
+    val currentStreak: Int,
+    val bestStreak: Int,
+    val todayIndex: Int,
+    val todayDone: Boolean,
+    val isFinished: Boolean
+)
+
+object DateHelper {
+    fun todayEpochDay(): Long = LocalDate.now().toEpochDay()
+
+    fun millisToEpochDay(millis: Long): Long =
+        Instant.ofEpochMilli(millis)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+            .toEpochDay()
+
+    fun startOfTodayMillis(): Long =
+        LocalDate.now()
+            .atStartOfDay(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+
+    fun todayIndex(startDateMillis: Long, durationDays: Int): Int {
+        val diff = (todayEpochDay() - millisToEpochDay(startDateMillis)).toInt()
+        return diff.coerceIn(0, (durationDays - 1).coerceAtLeast(0))
+    }
+
+    fun calculateCurrentStreak(completedSet: Set<Int>, todayIdx: Int): Int {
+        var cursor = if (completedSet.contains(todayIdx)) todayIdx else todayIdx - 1
+        var streak = 0
+        while (cursor >= 0 && completedSet.contains(cursor)) {
+            streak++
+            cursor--
+        }
+        return streak
+    }
+
+    fun calculateBestStreak(completedSet: Set<Int>): Int {
+        if (completedSet.isEmpty()) return 0
+        var best = 0
+        var current = 0
+        var prev = -2
+        for (day in completedSet.sorted()) {
+            if (day == prev + 1) current++ else current = 1
+            if (current > best) best = current
+            prev = day
+        }
+        return best
+    }
+
+    fun buildStats(challenge: Challenge, checkIns: List<CheckIn>): ChallengeWithStats {
+        val completedSet = checkIns.filter { it.completed }.map { it.dayIndex }.toSet()
+        val todayIdx = todayIndex(challenge.startDateMillis, challenge.durationDays)
+        val completed = completedSet.size.coerceAtMost(challenge.durationDays)
+        val current = calculateCurrentStreak(completedSet, todayIdx)
+        val best = calculateBestStreak(completedSet)
+        val todayDone = completedSet.contains(todayIdx)
+        val finished = challenge.durationDays > 0 && completedSet.size >= challenge.durationDays
+        return ChallengeWithStats(
+            challenge = challenge,
+            completedDays = completed,
+            currentStreak = current,
+            bestStreak = best,
+            todayIndex = todayIdx,
+            todayDone = todayDone,
+            isFinished = finished
+        )
+    }
+}
 
 object PresetCatalog {
     val categories = listOf("Здоровье", "Фокус", "Дисциплина", "Мышление")
@@ -85,8 +162,17 @@ interface ChallengeDao {
     @Query("SELECT * FROM challenges WHERE id = :id")
     fun observeById(id: Int): Flow<Challenge?>
 
+    @Query("SELECT * FROM challenges WHERE id = :id")
+    suspend fun getByIdSync(id: Int): Challenge?
+
     @Insert
     suspend fun insert(challenge: Challenge): Long
+
+    @Update
+    suspend fun update(challenge: Challenge)
+
+    @Query("SELECT * FROM checkins")
+    fun observeAllCheckIns(): Flow<List<CheckIn>>
 
     @Query("SELECT * FROM checkins WHERE challengeId = :id")
     fun observeCheckIns(id: Int): Flow<List<CheckIn>>
@@ -111,6 +197,9 @@ interface ChallengeDao {
 
     @Query("DELETE FROM checkins WHERE challengeId = :id")
     suspend fun deleteCheckIns(id: Int)
+
+    @Query("DELETE FROM checkins WHERE challengeId = :id AND dayIndex >= :maxDay")
+    suspend fun deleteCheckInsBeyond(id: Int, maxDay: Int)
 }
 
 @Database(entities = [Challenge::class, CheckIn::class], version = 2, exportSchema = false)
