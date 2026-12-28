@@ -1,10 +1,11 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
 package ru.challengeup.android
 
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -12,8 +13,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +51,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -57,7 +61,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,6 +80,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -101,6 +105,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -115,6 +122,7 @@ import java.util.concurrent.TimeUnit
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TimeGuard.refresh(applicationContext)
 
         val workRequest = PeriodicWorkRequestBuilder<ReminderWorker>(24, TimeUnit.HOURS).build()
         WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
@@ -128,6 +136,11 @@ class MainActivity : ComponentActivity() {
                 ImpulseApp()
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        TimeGuard.refresh(applicationContext)
     }
 }
 
@@ -168,11 +181,23 @@ fun categoryColors(category: String): List<Color> = when (category) {
 }
 
 private val SkippedColor = Color(0xFF4FC3F7)
+private val YesterdayColor = Color(0xFFFFB74D)
 
 @Composable
 fun ImpulseApp(vm: ChallengeViewModel = viewModel()) {
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.refreshTime(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -593,6 +618,7 @@ fun ActiveChallengeCard(
                         when {
                             stat.todayDone -> "Сегодня ✓"
                             stat.todaySkipped -> "Пауза ❄️"
+                            stat.yesterdayMissed -> "Вчера не отмечено"
                             else -> "День ${stat.todayIndex + 1}"
                         },
                         style = MaterialTheme.typography.labelMedium,
@@ -600,6 +626,7 @@ fun ActiveChallengeCard(
                         color = when {
                             stat.todayDone -> colors.first()
                             stat.todaySkipped -> SkippedColor
+                            stat.yesterdayMissed -> YesterdayColor
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     )
@@ -1055,6 +1082,7 @@ fun ChallengeDetailScreen(
     onShare: (Challenge, Int) -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
     val challenge by vm.observeChallenge(challengeId)
         .collectAsStateWithLifecycle(initialValue = null)
     val checkIns by vm.observeCheckIns(challengeId)
@@ -1218,7 +1246,7 @@ fun ChallengeDetailScreen(
                     Button(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            vm.toggleDay(ch.id, stats.todayIndex, !stats.todayDone)
+                            vm.toggleDay(ch.id, stats.todayIndex, !stats.todayDone, stats.todayIndex)
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1239,18 +1267,47 @@ fun ChallengeDetailScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (stats.todayDone) "Сегодня отмечено ✓ (День ${stats.todayIndex + 1})"
+                            if (stats.todayDone) "Сегодня отмечено ✓ (нажмите, чтобы снять)"
                             else "Отметить сегодня (День ${stats.todayIndex + 1})",
-                            fontSize = 16.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+
+                    if (stats.yesterdayMissed) {
+                        OutlinedButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                vm.toggleDay(
+                                    ch.id,
+                                    stats.yesterdayIndex,
+                                    true,
+                                    stats.todayIndex
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = YesterdayColor
+                            )
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Догнать вчера (День ${stats.yesterdayIndex + 1}) — поздняя отметка",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp
+                            )
+                        }
                     }
 
                     val canSkipToday = stats.freezesLeft > 0 || stats.todaySkipped
                     OutlinedButton(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            vm.toggleSkip(ch.id, stats.todayIndex, !stats.todaySkipped)
+                            vm.toggleSkip(ch.id, stats.todayIndex, !stats.todaySkipped, stats.todayIndex)
                         },
                         enabled = canSkipToday,
                         modifier = Modifier
@@ -1268,8 +1325,8 @@ fun ChallengeDetailScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (stats.todaySkipped) "Отменить заморозку дня"
-                            else "Заморозить день (осталось ${stats.freezesLeft})",
+                            if (stats.todaySkipped) "Отменить заморозку сегодня"
+                            else "Заморозить сегодня (осталось ${stats.freezesLeft})",
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -1285,144 +1342,4 @@ fun ChallengeDetailScreen(
                         Text("🏆", fontSize = 28.sp)
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            "Вызов полностью пройден! Ты молодец. +$XP_PER_FINISHED_CHALLENGE XP",
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF7A5A00)
-                        )
-                    }
-                }
-            }
-
-            Text(
-                "Календарь дней",
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleMedium
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                (0 until ch.durationDays).toList().chunked(7).forEach { week ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        week.forEach { dayIndex ->
-                            val dayDone = checkIns.firstOrNull { it.dayIndex == dayIndex }?.completed == true
-                            val daySkipped = checkIns.firstOrNull { it.dayIndex == dayIndex }?.skipped == true && !dayDone
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        when {
-                                            dayDone -> colors.first()
-                                            daySkipped -> SkippedColor.copy(alpha = 0.8f)
-                                            dayIndex == stats.todayIndex -> colors.first().copy(alpha = 0.22f)
-                                            else -> MaterialTheme.colorScheme.surfaceVariant
-                                        }
-                                    )
-                                    .clickable(enabled = ch.isActive) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        vm.toggleDay(ch.id, dayIndex, !dayDone)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                when {
-                                    dayDone -> Icon(
-                                        Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    daySkipped -> Icon(
-                                        Icons.Default.AcUnit,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    else -> Text(
-                                        "${dayIndex + 1}",
-                                        fontSize = 12.sp,
-                                        fontWeight = if (dayIndex == stats.todayIndex) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (dayIndex == stats.todayIndex) colors.first()
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                        repeat(7 - week.size) {
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            OutlinedButton(
-                onClick = { showDeleteConfirm = true },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-            ) {
-                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Удалить вызов")
-            }
-        }
-    }
-
-    if (showDeleteConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Удалить вызов?") },
-            text = { Text("Весь прогресс по этому вызову будет удалён безвозвратно.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirm = false
-                        vm.deleteChallenge(ch.id)
-                        onBack()
-                    }
-                ) {
-                    Text("Удалить", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Отмена")
-                }
-            }
-        )
-    }
-
-    if (showFinishDialog) {
-        AlertDialog(
-            onDismissRequest = { showFinishDialog = false },
-            icon = { Text("🎉🏆🎉", fontSize = 34.sp) },
-            title = { Text("Вызов пройден!", fontWeight = FontWeight.ExtraBold) },
-            text = {
-                Text(
-                    "Ты дошёл до конца «${ch.title}»!\n" +
-                        "Отметок: ${stats.completedDays} из ${ch.durationDays}\n" +
-                        "Лучшая серия: ${stats.bestStreak} дн.\n" +
-                        "Бонус: +$XP_PER_FINISHED_CHALLENGE XP"
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showFinishDialog = false }) {
-                    Text("Супер! 🚀")
-                }
-            }
-        )
-    }
-}
-
-@Composable
-fun InfoRow(label: String, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(8.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-    }
-}
+                            "Вызов полностью пройден! Ты молодец. +$XP_PER_F
