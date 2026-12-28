@@ -2239,4 +2239,143 @@ fun ChallengeDetailScreen(
                                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                                         vm.toggleSkip(ch.id, dayIndex, true, stats.todayIndex)
                                                     } else {
-                                                        Toast.mak
+                                                        Toast.makeText(context, "Заморозки закончились", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                when {
+                                    dayDone -> Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    daySkipped -> Icon(
+                                        Icons.Default.AcUnit,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    isFuture -> Icon(
+                                        Icons.Default.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    else -> Text(
+                                        "${dayIndex + 1}",
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isToday || isYesterday) FontWeight.Bold else FontWeight.Normal,
+                                        color = when {
+                                            isToday -> primaryColor
+                                            isYesterday && !dayDone && !daySkipped -> YesterdayColor
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        repeat(7 - week.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            OutlinedButton(
+                onClick = { showDeleteConfirm = true },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Удалить вызов")
+            }
+        }
+    }
+
+    if (showShareChooser) {
+        AlertDialog(
+            onDismissRequest = { showShareChooser = false },
+            title = { Text("Формат карточки") },
+            text = { Text("Выберите, какую карточку прогресса сгенерировать для отправки:") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showShareChooser = false
+                    onShare(ch, stats.completedDays, false)
+                }) {
+                    Text("Квадрат 1:1")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showShareChooser = false
+                    onShare(ch, stats.completedDays, true)
+                }) {
+                    Text("Сторис 9:16")
+                }
+            }
+        )
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Удалить вызов?") },
+            text = { Text("Весь прогресс по этому вызову будет удалён безвозвратно.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        vm.deleteChallenge(ch.id)
+                        onBack()
+                    }
+                ) {
+                    Text("Удалить", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
+
+    if (showFinishDialog) {
+        AlertDialog(
+            onDismissRequest = { showFinishDialog = false },
+            icon = { Text("🎉🏆🎉", fontSize = 34.sp) },
+            title = { Text("Вызов пройден!", fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Text(
+                    "Ты дошёл до конца «${ch.title}»!\n" +
+                        "Отметок: ${stats.completedDays} из ${ch.durationDays}\n" +
+                        "Лучшая серия: ${stats.bestStreak} дн.\n" +
+                        "Бонус: +$XP_PER_FINISHED_CHALLENGE XP"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showFinishDialog = false }) {
+                    Text("Супер! 🚀")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun InfoRow(label: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(8.dp))
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+    }
+}
