@@ -6,12 +6,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import java.util.Calendar
@@ -96,17 +93,17 @@ object ReminderScheduler {
         manager.notify(99999, notification)
     }
 
-    // === НОВОЕ: Последний шанс ===
-    
+    // === "Последний шанс" ===
+
     fun isLastChanceEnabled(context: Context): Boolean {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getBoolean(KEY_LAST_CHANCE_ENABLED, false) // По умолчанию выключено
+        return prefs.getBoolean(KEY_LAST_CHANCE_ENABLED, false)
     }
 
     fun setLastChanceEnabled(context: Context, enabled: Boolean) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putBoolean(KEY_LAST_CHANCE_ENABLED, enabled).apply()
-        
+
         if (enabled) {
             scheduleLastChanceReminder(context)
         } else {
