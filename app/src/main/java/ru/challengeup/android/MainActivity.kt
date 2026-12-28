@@ -41,18 +41,19 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,6 +66,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -97,6 +99,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import kotlinx.coroutines.flow.flowOf
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -145,6 +148,7 @@ fun ImpulseTheme(content: @Composable () -> Unit) {
 sealed class Screen {
     data object Home : Screen()
     data object Create : Screen()
+    data class Edit(val challengeId: Int) : Screen()
     data class Detail(val challengeId: Int) : Screen()
 }
 
@@ -180,12 +184,20 @@ fun ImpulseApp(vm: ChallengeViewModel = viewModel()) {
         is Screen.Create -> CreateChallengeScreen(
             vm = vm,
             onBack = { screen = Screen.Home },
-            onDone = { screen = Screen.Home }
+            onDone = { screen = Screen.Home },
+            editId = null
+        )
+        is Screen.Edit -> CreateChallengeScreen(
+            vm = vm,
+            onBack = { screen = Screen.Detail(s.challengeId) },
+            onDone = { screen = Screen.Detail(s.challengeId) },
+            editId = s.challengeId
         )
         is Screen.Detail -> ChallengeDetailScreen(
             challengeId = s.challengeId,
             vm = vm,
             onBack = { screen = Screen.Home },
+            onEdit = { screen = Screen.Edit(s.challengeId) },
             onShare = { ch, done -> shareProgress(context, ch, done) }
         )
     }
@@ -198,7 +210,8 @@ fun HomeScreen(
     onCreate: () -> Unit
 ) {
     var tab by remember { mutableIntStateOf(0) }
-    val active by vm.activeChallenges.collectAsStateWithLifecycle()
+    val activeStats by vm.activeStats.collectAsStateWithLifecycle()
+    val archivedStats by vm.archivedStats.collectAsStateWithLifecycle()
     val totalCompleted by vm.totalCompleted.collectAsStateWithLifecycle()
 
     Scaffold(
@@ -228,26 +241,38 @@ fun HomeScreen(
     ) { padding ->
         if (tab == 0) {
             MyChallengesTab(
-                active = active,
+                activeStats = activeStats,
+                archivedStats = archivedStats,
                 totalCompleted = totalCompleted,
                 onOpen = onOpen,
-                padding = padding,
-                vm = vm
+                padding = padding
             )
         } else {
-            CatalogTab(active = active, vm = vm, padding = padding)
+            CatalogTab(activeStats = activeStats, vm = vm, padding = padding)
         }
     }
 }
 
 @Composable
 fun MyChallengesTab(
-    active: List<Challenge>,
+    activeStats: List<ChallengeWithStats>,
+    archivedStats: List<ChallengeWithStats>,
     totalCompleted: Int,
     onOpen: (Int) -> Unit,
-    padding: PaddingValues,
-    vm: ChallengeViewModel
+    padding: PaddingValues
 ) {
+    var filter by remember { mutableStateOf("Активные") }
+    val filters = listOf("Активные", "Завершённые", "Архив")
+
+    val running = activeStats.filter { !it.isFinished }
+    val finished = activeStats.filter { it.isFinished }
+
+    val shown = when (filter) {
+        "Активные" -> running
+        "Завершённые" -> finished
+        else -> archivedStats
+    }
+
     val dateStr = remember {
         SimpleDateFormat("d MMMM, EEEE", Locale("ru")).format(Date())
     }
@@ -299,9 +324,9 @@ fun MyChallengesTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        StatBadge("${active.size}", "активных")
+                        StatBadge("${running.size}", "активных")
                         StatBadge("$totalCompleted", "отметок")
-                        StatBadge("${active.count { it.durationDays >= 21 }}", "длинных")
+                        StatBadge("${running.count { it.challenge.durationDays >= 21 }}", "длинных")
                     }
                 }
             }
@@ -329,7 +354,29 @@ fun MyChallengesTab(
             }
         }
 
-        if (active.isEmpty()) {
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                filters.forEach { f ->
+                    val count = when (f) {
+                        "Активные" -> running.size
+                        "Завершённые" -> finished.size
+                        else -> archivedStats.size
+                    }
+                    FilterChip(
+                        selected = filter == f,
+                        onClick = { filter = f },
+                        label = { Text("$f ($count)") }
+                    )
+                }
+            }
+        }
+
+        if (shown.isEmpty()) {
             item {
                 Card(
                     shape = RoundedCornerShape(20.dp),
@@ -339,16 +386,31 @@ fun MyChallengesTab(
                         modifier = Modifier.padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("🚀", fontSize = 42.sp)
+                        Text(
+                            when (filter) {
+                                "Активные" -> "🚀"
+                                "Завершённые" -> "🏆"
+                                else -> "🗂"
+                            },
+                            fontSize = 42.sp
+                        )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            "Пока нет активных вызовов",
+                            when (filter) {
+                                "Активные" -> "Нет активных вызовов"
+                                "Завершённые" -> "Пока нет завершённых вызовов"
+                                else -> "Архив пуст"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Открой «Каталог» и выбери первый челлендж на 7–30 дней или создай свой.",
+                            when (filter) {
+                                "Активные" -> "Открой «Каталог» и выбери челлендж или создай свой."
+                                "Завершённые" -> "Когда ты отметишь все дни вызова, он появится здесь."
+                                else -> "Сюда попадают вызовы, которые ты отправил в архив."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -357,15 +419,8 @@ fun MyChallengesTab(
                 }
             }
         } else {
-            item {
-                Text(
-                    "Активные вызовы",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            items(active) { ch ->
-                ActiveChallengeCard(ch, vm, onOpen)
+            items(shown, key = { it.challenge.id }) { stat ->
+                ActiveChallengeCard(stat, onOpen)
             }
         }
     }
@@ -381,25 +436,17 @@ fun StatBadge(value: String, label: String) {
 
 @Composable
 fun ActiveChallengeCard(
-    challenge: Challenge,
-    vm: ChallengeViewModel,
+    stat: ChallengeWithStats,
     onOpen: (Int) -> Unit
 ) {
-    val checkIns by vm.observeCheckIns(challenge.id)
-        .collectAsStateWithLifecycle(initialValue = emptyList())
-    val done = checkIns.count { it.completed }
-    val progress = if (challenge.durationDays > 0)
-        done.toFloat() / challenge.durationDays else 0f
+    val ch = stat.challenge
+    val progress = if (ch.durationDays > 0)
+        stat.completedDays.toFloat() / ch.durationDays else 0f
     val animated by animateFloatAsState(targetValue = progress, label = "progress")
-
-    val todayIndex = (((System.currentTimeMillis() - challenge.startDateMillis) / 86400000L))
-        .toInt()
-        .coerceIn(0, (challenge.durationDays - 1).coerceAtLeast(0))
-    val todayDone = checkIns.firstOrNull { it.dayIndex == todayIndex }?.completed == true
-    val colors = categoryColors(challenge.category)
+    val colors = categoryColors(ch.category)
 
     Card(
-        onClick = { onOpen(challenge.id) },
+        onClick = { onOpen(ch.id) },
         shape = RoundedCornerShape(22.dp),
         modifier = Modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
@@ -413,19 +460,19 @@ fun ActiveChallengeCard(
                         .background(Brush.linearGradient(colors)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(challenge.emoji, fontSize = 24.sp)
+                    Text(ch.emoji, fontSize = 24.sp)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        challenge.title,
+                        ch.title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        "${challenge.category} • $done из ${challenge.durationDays} дн.",
+                        "${ch.category} • ${stat.completedDays} из ${ch.durationDays} дн.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -463,21 +510,35 @@ fun ActiveChallengeCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("Серия: $done", style = MaterialTheme.typography.labelMedium)
-                }
-                FilledTonalButton(
-                    onClick = {
-                        vm.toggleDay(challenge.id, todayIndex, !todayDone)
-                    },
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                ) {
-                    Icon(
-                        if (todayDone) Icons.Default.CheckCircle else Icons.Default.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                    Text(
+                        "Серия: ${stat.currentStreak}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (todayDone) "Сегодня ✓" else "Отметить")
+                    if (stat.bestStreak > 0) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "рекорд ${stat.bestStreak}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (stat.isFinished || !ch.isActive) {
+                    Text(
+                        if (stat.isFinished) "🏆 Пройден" else "В архиве",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.first()
+                    )
+                } else {
+                    Text(
+                        if (stat.todayDone) "Сегодня ✓" else "День ${stat.todayIndex + 1}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (stat.todayDone) colors.first() else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -486,7 +547,7 @@ fun ActiveChallengeCard(
 
 @Composable
 fun CatalogTab(
-    active: List<Challenge>,
+    activeStats: List<ChallengeWithStats>,
     vm: ChallengeViewModel,
     padding: PaddingValues
 ) {
@@ -525,7 +586,7 @@ fun CatalogTab(
             LazyRowChips(cats, selectedCat) { selectedCat = it }
         }
         items(filtered) { preset ->
-            val alreadyActive = active.any { it.title == preset.title }
+            val alreadyActive = activeStats.any { it.challenge.title == preset.title && it.challenge.isActive }
             PresetCard(preset, alreadyActive) {
                 if (!alreadyActive) vm.startFromPreset(preset)
             }
@@ -609,13 +670,32 @@ fun PresetCard(
 fun CreateChallengeScreen(
     vm: ChallengeViewModel,
     onBack: () -> Unit,
-    onDone: () -> Unit
+    onDone: () -> Unit,
+    editId: Int? = null
 ) {
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var days by remember { mutableIntStateOf(21) }
     var category by remember { mutableStateOf("Привычка") }
     var emoji by remember { mutableStateOf("🎯") }
+    var initialized by remember { mutableStateOf(editId == null) }
+
+    val existingFlow = remember(editId) {
+        if (editId != null) vm.observeChallenge(editId) else flowOf(null)
+    }
+    val existing by existingFlow.collectAsStateWithLifecycle(initialValue = null)
+
+    LaunchedEffect(existing) {
+        val ex = existing
+        if (ex != null && !initialized) {
+            title = ex.title
+            description = ex.description
+            days = ex.durationDays
+            category = ex.category
+            emoji = ex.emoji
+            initialized = true
+        }
+    }
 
     val emojis = listOf("🎯", "🔥", "💪", "🧠", "📚", "💧", "🏃", "🧘", "🌙", "✍️")
     val cats = listOf("Привычка", "Здоровье", "Фокус", "Дисциплина", "Мышление")
@@ -623,7 +703,7 @@ fun CreateChallengeScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Новый вызов") },
+                title = { Text(if (editId == null) "Новый вызов" else "Редактировать") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
@@ -719,7 +799,11 @@ fun CreateChallengeScreen(
 
             Button(
                 onClick = {
-                    vm.createChallenge(title, description, days, category, emoji)
+                    if (editId == null) {
+                        vm.createChallenge(title, description, days, category, emoji)
+                    } else {
+                        vm.updateChallenge(editId, title, description, days, category, emoji)
+                    }
                     onDone()
                 },
                 enabled = title.isNotBlank(),
@@ -728,7 +812,11 @@ fun CreateChallengeScreen(
                     .height(54.dp),
                 shape = RoundedCornerShape(16.dp)
             ) {
-                Text("Запустить вызов 🚀", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (editId == null) "Запустить вызов 🚀" else "Сохранить изменения",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
@@ -739,6 +827,7 @@ fun ChallengeDetailScreen(
     challengeId: Int,
     vm: ChallengeViewModel,
     onBack: () -> Unit,
+    onEdit: () -> Unit,
     onShare: (Challenge, Int) -> Unit
 ) {
     val challenge by vm.observeChallenge(challengeId)
@@ -746,17 +835,14 @@ fun ChallengeDetailScreen(
     val checkIns by vm.observeCheckIns(challengeId)
         .collectAsStateWithLifecycle(initialValue = emptyList())
 
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
     val ch = challenge ?: return
-    val completedDays = checkIns.count { it.completed }
-    val totalDays = ch.durationDays
-    val progress = if (totalDays > 0) completedDays.toFloat() / totalDays else 0f
+    val stats = remember(ch, checkIns) { DateHelper.buildStats(ch, checkIns) }
+    val progress = if (ch.durationDays > 0)
+        stats.completedDays.toFloat() / ch.durationDays else 0f
     val animated by animateFloatAsState(targetValue = progress, label = "ring")
     val colors = categoryColors(ch.category)
-
-    val todayIndex = (((System.currentTimeMillis() - ch.startDateMillis) / 86400000L))
-        .toInt()
-        .coerceIn(0, (totalDays - 1).coerceAtLeast(0))
-    val todayDone = checkIns.firstOrNull { it.dayIndex == todayIndex }?.completed == true
 
     Scaffold(
         topBar = {
@@ -768,7 +854,12 @@ fun ChallengeDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { onShare(ch, completedDays) }) {
+                    if (ch.isActive) {
+                        IconButton(onClick = onEdit) {
+                            Icon(Icons.Default.Edit, contentDescription = "Редактировать")
+                        }
+                    }
+                    IconButton(onClick = { onShare(ch, stats.completedDays) }) {
                         Icon(Icons.Default.Share, contentDescription = "Поделиться")
                     }
                     if (ch.isActive) {
@@ -814,7 +905,7 @@ fun ChallengeDetailScreen(
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                "${ch.category} • $totalDays дней",
+                                "${ch.category} • ${ch.durationDays} дней",
                                 color = Color.White.copy(alpha = 0.85f),
                                 fontSize = 13.sp
                             )
@@ -869,45 +960,46 @@ fun ChallengeDetailScreen(
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 22.sp
                             )
-                            Text("$completedDays/$totalDays", fontSize = 12.sp)
+                            Text("${stats.completedDays}/${ch.durationDays}", fontSize = 12.sp)
                         }
                     }
                     Spacer(Modifier.width(20.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        InfoRow("🔥 Серия", "$completedDays дн.")
-                        InfoRow("✅ Выполнено", "$completedDays")
-                        InfoRow("⏳ Осталось", "${(totalDays - completedDays).coerceAtLeast(0)}")
+                        InfoRow("🔥 Серия", "${stats.currentStreak} дн.")
+                        InfoRow("🏅 Рекорд", "${stats.bestStreak} дн.")
+                        InfoRow("✅ Выполнено", "${stats.completedDays}")
+                        InfoRow("⏳ Осталось", "${(ch.durationDays - stats.completedDays).coerceAtLeast(0)}")
                     }
                 }
             }
 
             if (ch.isActive) {
                 Button(
-                    onClick = { vm.toggleDay(ch.id, todayIndex, !todayDone) },
+                    onClick = { vm.toggleDay(ch.id, stats.todayIndex, !stats.todayDone) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (todayDone) colors.first().copy(alpha = 0.75f)
+                        containerColor = if (stats.todayDone) colors.first().copy(alpha = 0.75f)
                         else colors.first()
                     )
                 ) {
                     Icon(
-                        if (todayDone) Icons.Default.CheckCircle else Icons.Default.Check,
+                        if (stats.todayDone) Icons.Default.CheckCircle else Icons.Default.Check,
                         contentDescription = null
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (todayDone) "Сегодня отмечено ✓ (День ${todayIndex + 1})"
-                        else "Отметить сегодня (День ${todayIndex + 1})",
+                        if (stats.todayDone) "Сегодня отмечено ✓ (День ${stats.todayIndex + 1})"
+                        else "Отметить сегодня (День ${stats.todayIndex + 1})",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
 
-            if (completedDays >= totalDays) {
+            if (stats.isFinished) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3CD)),
                     shape = RoundedCornerShape(16.dp)
@@ -931,7 +1023,7 @@ fun ChallengeDetailScreen(
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                (0 until totalDays).toList().chunked(7).forEach { week ->
+                (0 until ch.durationDays).toList().chunked(7).forEach { week ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -946,7 +1038,7 @@ fun ChallengeDetailScreen(
                                     .background(
                                         when {
                                             done -> colors.first()
-                                            dayIndex == todayIndex -> colors.first().copy(alpha = 0.22f)
+                                            dayIndex == stats.todayIndex -> colors.first().copy(alpha = 0.22f)
                                             else -> MaterialTheme.colorScheme.surfaceVariant
                                         }
                                     )
@@ -966,8 +1058,8 @@ fun ChallengeDetailScreen(
                                     Text(
                                         "${dayIndex + 1}",
                                         fontSize = 12.sp,
-                                        fontWeight = if (dayIndex == todayIndex) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (dayIndex == todayIndex) colors.first()
+                                        fontWeight = if (dayIndex == stats.todayIndex) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (dayIndex == stats.todayIndex) colors.first()
                                         else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -983,10 +1075,7 @@ fun ChallengeDetailScreen(
             Spacer(Modifier.height(8.dp))
 
             OutlinedButton(
-                onClick = {
-                    vm.deleteChallenge(ch.id)
-                    onBack()
-                },
+                onClick = { showDeleteConfirm = true },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
@@ -996,6 +1085,30 @@ fun ChallengeDetailScreen(
                 Text("Удалить вызов")
             }
         }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Удалить вызов?") },
+            text = { Text("Весь прогресс по этому вызову будет удалён безвозвратно.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        vm.deleteChallenge(ch.id)
+                        onBack()
+                    }
+                ) {
+                    Text("Удалить", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
     }
 }
 
