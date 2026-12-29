@@ -2,6 +2,7 @@
 
 package ru.challengeup.android
 
+import nl.dionsegijn.konfetti.compose.KonfettiView
 import android.Manifest
 import android.app.TimePickerDialog
 import android.content.Intent
@@ -2376,12 +2377,8 @@ fun ChallengeDetailScreen(
                 }
             )
         }
-
-        if (showFinishDialog) {
-            KonfettiView(
-                modifier = Modifier.fillMaxSize(),
-                parties = listOf(confettiParty)
-            )
+if (showFinishDialog) {
+            CelebrationConfetti()
 
             AlertDialog(
                 onDismissRequest = { showFinishDialog = false },
@@ -2392,4 +2389,13 @@ fun ChallengeDetailScreen(
                         "Ты дошёл до конца «${ch.title}»!\n" +
                             "Отметок: ${stats.completedDays} из ${ch.durationDays}\n" +
                             "Лучшая серия: ${stats.bestStreak} дн.\n" +
-                            "Бонус: +$XP_
+                            "Бонус: +$XP_PER_FINISHED_CHALLENGE XP"
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { showFinishDialog = false }) {
+                        Text("Супер! 🚀")
+                    }
+                }
+            )
+        }
