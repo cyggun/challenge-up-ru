@@ -7,6 +7,7 @@ import android.app.TimePickerDialog
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -577,25 +578,51 @@ fun SettingsScreen(
         }
     }
 
+    var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
+
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            scope.launch {
-                try {
-                    val text = context.contentResolver.openInputStream(uri)
-                        ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-                    val result = vm.importData(text)
-                    result.onSuccess { count ->
-                        Toast.makeText(context, "Импортировано вызовов: $count", Toast.LENGTH_LONG).show()
-                    }.onFailure { err ->
-                        Toast.makeText(context, "Ошибка импорта: ${err.message}", Toast.LENGTH_LONG).show()
+            pendingImportUri = uri
+        }
+    }
+
+    if (pendingImportUri != null) {
+        AlertDialog(
+            onDismissRequest = { pendingImportUri = null },
+            title = { Text("Восстановить из копии?") },
+            text = { Text("Все текущие вызовы и отметки будут заменены данными из файла. Это действие нельзя отменить.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val uri = pendingImportUri
+                    pendingImportUri = null
+                    if (uri != null) {
+                        scope.launch {
+                            try {
+                                val text = context.contentResolver.openInputStream(uri)
+                                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                                val result = vm.importData(text)
+                                result.onSuccess { count ->
+                                    Toast.makeText(context, "Импортировано вызовов: $count", Toast.LENGTH_LONG).show()
+                                }.onFailure { err ->
+                                    Toast.makeText(context, "Ошибка импорта: ${err.message}", Toast.LENGTH_LONG).show()
+                                }
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Ошибка чтения файла: ${e.message}", Toast.LENGTH_LONG).show()
+                            }
+                        }
                     }
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Ошибка чтения файла: ${e.message}", Toast.LENGTH_LONG).show()
+                }) {
+                    Text("Заменить всё", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportUri = null }) {
+                    Text("Отмена")
                 }
             }
-        }
+        )
     }
 
     Scaffold(

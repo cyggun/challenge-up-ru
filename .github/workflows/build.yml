@@ -18,35 +18,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check signing secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Секрет KEYSTORE_B64 не задан."
+            echo "::error::Добавь его в Settings → Secrets and variables → Actions:"
+            echo "::error::  KEYSTORE_B64        — base64 файла impulse.jks (сделай локально: base64 -w0 impulse.jks)"
+            echo "::error::  KEYSTORE_PASSWORD   — пароль хранилища ключей"
+            echo "::error::  KEY_ALIAS           — alias ключа (например, impulse)"
+            echo "::error::  KEY_PASSWORD        — пароль ключа"
+            exit 1
+          fi
+
+      - name: Decode keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: echo "$KEYSTORE_B64" | base64 -d > app/impulse.jks
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
-
-      - name: Generate persistent keystore if missing
-        run: |
-          if [ ! -f "keystore.b64" ]; then
-            keytool -genkeypair -v \
-              -keystore impulse.jks \
-              -alias impulse \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass impulse123 \
-              -keypass impulse123 \
-              -dname "CN=Impulse, OU=Mobile, O=Impulse, L=Moscow, S=Moscow, C=RU"
-            base64 impulse.jks > keystore.b64
-            rm impulse.jks
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add keystore.b64
-            git commit -m "Add persistent signing keystore [skip ci]"
-            git push
-          fi
-
-      - name: Decode keystore
-        run: base64 -d keystore.b64 > app/impulse.jks
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -55,13 +50,13 @@ jobs:
 
       - name: Build release APK
         env:
-          KEYSTORE_PASSWORD: impulse123
-          KEY_ALIAS: impulse
-          KEY_PASSWORD: impulse123
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Impulse-release-v3
+          name: Againly-release
           path: app/build/outputs/apk/release/app-release.apk

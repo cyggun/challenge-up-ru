@@ -15,7 +15,7 @@ import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 object ReminderScheduler {
-    private const val CHANNEL_ID = "challenge_reminders"
+    const val CHANNEL_ID = "challenge_reminders"
     private const val CHANNEL_NAME = "Напоминания о вызовах"
     private const val PREFS_NAME = "againly_settings"
     private const val KEY_LAST_CHANCE_ENABLED = "last_chance_enabled"
@@ -41,7 +41,7 @@ object ReminderScheduler {
         if (!challenge.reminderEnabled) return
 
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, TodayCheckReceiver::class.java).apply {
+        val intent = Intent(context, AlarmReceiver::class.java).apply {
             putExtra("challenge_id", challenge.id)
         }
         val pendingIntent = PendingIntent.getBroadcast(
@@ -70,7 +70,7 @@ object ReminderScheduler {
 
     fun cancelChallenge(context: Context, challengeId: Int) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, TodayCheckReceiver::class.java)
+        val intent = Intent(context, AlarmReceiver::class.java)
         val pendingIntent = PendingIntent.getBroadcast(
             context,
             challengeId,

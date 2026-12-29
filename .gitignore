@@ -1,0 +1,14 @@
+# Ключи подписи — только в секретах CI, никогда в репозитории
+*.jks
+*.keystore
+keystore.b64
+
+# Gradle / Android Studio
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/

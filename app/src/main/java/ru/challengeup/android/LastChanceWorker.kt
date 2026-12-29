@@ -43,7 +43,7 @@ class LastChanceWorker(
         if (hasUnmarkedChallenge) {
             ReminderScheduler.createNotificationChannel(applicationContext)
             
-            val notification = NotificationCompat.Builder(applicationContext, "challenge_reminders")
+            val notification = NotificationCompat.Builder(applicationContext, ReminderScheduler.CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
                 .setContentTitle("🔥 Серия под угрозой!")
                 .setContentText("У тебя есть активные вызовы без отметки за сегодня. Не разрывай цепь!")

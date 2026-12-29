@@ -1,7 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.kapt")
+    id("com.google.devtools.ksp")
 }
 
 android {
@@ -22,11 +22,18 @@ android {
         if (releaseKeystore.exists()) {
             create("release") {
                 storeFile = releaseKeystore
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "impulse123"
-                keyAlias = System.getenv("KEY_ALIAS") ?: "impulse"
-                keyPassword = System.getenv("KEY_PASSWORD") ?: "impulse123"
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                    ?: error("KEYSTORE_PASSWORD не задан: добавь переменную окружения или секрет CI")
+                keyAlias = System.getenv("KEY_ALIAS")
+                    ?: error("KEY_ALIAS не задан")
+                keyPassword = System.getenv("KEY_PASSWORD")
+                    ?: error("KEY_PASSWORD не задан")
             }
         }
+    }
+
+    lint {
+        checkReleaseBuilds = false
     }
 
     buildTypes {
@@ -73,7 +80,7 @@ dependencies {
 
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
-    kapt("androidx.room:room-compiler:2.6.1")
+    ksp("androidx.room:room-compiler:2.6.1")
     implementation("androidx.work:work-runtime-ktx:2.9.0")
 
     // Конфетти для эффекта завершения челленджа

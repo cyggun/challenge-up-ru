@@ -7,7 +7,7 @@ object BackupHelper {
     fun toJson(challenges: List<Challenge>, checkIns: List<CheckIn>): String {
         val root = JSONObject()
         root.put("app", "Againly")
-        root.put("version", 2)
+        root.put("version", 3)
         root.put("exportedAt", System.currentTimeMillis())
 
         val chArr = JSONArray()
@@ -25,6 +25,7 @@ object BackupHelper {
             o.put("reminderHour", c.reminderHour)
             o.put("reminderMinute", c.reminderMinute)
             o.put("reminderFrequency", c.reminderFrequency)
+            o.put("iconColorHex", c.iconColorHex)
             chArr.put(o)
         }
         root.put("challenges", chArr)
@@ -65,7 +66,8 @@ object BackupHelper {
                     reminderEnabled = o.optBoolean("reminderEnabled", false),
                     reminderHour = o.optInt("reminderHour", 20).coerceIn(0, 23),
                     reminderMinute = o.optInt("reminderMinute", 0).coerceIn(0, 59),
-                    reminderFrequency = o.optString("reminderFrequency", ReminderFrequency.DAILY)
+                    reminderFrequency = o.optString("reminderFrequency", ReminderFrequency.DAILY),
+                    iconColorHex = o.optString("iconColorHex", "")
                 )
             )
         }
