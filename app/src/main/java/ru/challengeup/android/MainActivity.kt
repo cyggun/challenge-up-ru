@@ -2353,4 +2353,22 @@ fun ChallengeDetailScreen(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("Удалить вызов?") },
             text = { Text("Весь прогресс по этому вызову будет удалён безвозвратно.") },
-            confirmButt
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        vm.deleteChallenge(ch.id)
+                        onBack()
+                    }
+                ) {
+                    Text("Удалить", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
+}
