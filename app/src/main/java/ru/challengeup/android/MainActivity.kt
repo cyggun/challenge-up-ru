@@ -2,7 +2,6 @@
 
 package ru.challengeup.android
 
-import nl.dionsegijn.konfetti.compose.KonfettiView
 import android.Manifest
 import android.app.TimePickerDialog
 import android.content.Intent
@@ -152,16 +151,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-import nl.dionsegijn.konfetti.compose.KonfettiView
-import nl.dionsegijn.konfetti.core.Party
-import nl.dionsegijn.konfetti.core.Position
-import nl.dionsegijn.konfetti.core.emitter.Emitter
-import nl.dionsegijn.konfetti.core.models.Shape
-import nl.dionsegijn.konfetti.core.models.Size
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 fun getColorFromHex(hex: String, defaultColors: List<Color>): Color {
     if (hex.isBlank()) return defaultColors.first()
@@ -388,7 +380,7 @@ fun OnboardingScreen(onFinish: () -> Unit) {
     var page by remember { mutableIntStateOf(0) }
     val pages = listOf(
         Triple("🚀", "Добро пожаловать в Againly", "Твой личный трекер коротких челленджей и полезных привычек. Выбирай готовую программу или создавай свою."),
-        Triple("✅", "Честная отметка каждый день", "Отмечай сегодняшний день после выполнения действия. Можно догнать вчера, а пропуск закрывается заморозкой ❄️ — будущие дни недоступны."),
+        Triple("✅", "Честная отметка каждый день", "Отмечай сегодняшний день после выполнения действия. Можно догнать вчера, а пропуск закрывается заморозкой — будущие дни недоступны."),
         Triple("🏆", "Серии, XP и награды", "Следи за огнём серии, собирай достижения, повышай уровень и отмечай прогресс прямо с виджета на рабочем столе.")
     )
 
@@ -996,9 +988,7 @@ fun MyChallengesTab(
                         color = Color.White.copy(alpha = 0.8f),
                         fontSize = 11.sp
                     )
-
                     Spacer(Modifier.height(14.dp))
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -1871,26 +1861,6 @@ fun ChallengeDetailScreen(
         wasFinished = stats.isFinished
     }
 
-    val confettiParty = remember {
-        Party(
-            speed = 0f,
-            maxSpeed = 30f,
-            damping = 0.9f,
-            spread = 360,
-            colors = listOf(
-                0xFFFFD166.toInt(),
-                0xFFFF6B6B.toInt(),
-                0xFF00B894.toInt(),
-                0xFF6C5CE7.toInt(),
-                0xFF0984E3.toInt()
-            ),
-            shapes = listOf(Shape.Square, Shape.Circle),
-            size = listOf(Size(12), Size(8), Size(16)),
-            position = Position.Relative(0.5, 0.3),
-            emitter = Emitter(duration = 3, TimeUnit.SECONDS).perSecond(100)
-        )
-    }
-
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
@@ -2330,54 +2300,7 @@ fun ChallengeDetailScreen(
             }
         }
 
-        if (showShareChooser) {
-            AlertDialog(
-                onDismissRequest = { showShareChooser = false },
-                title = { Text("Формат карточки") },
-                text = { Text("Выберите, какую карточку прогресса сгенерировать для отправки:") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        showShareChooser = false
-                        onShare(ch, stats.completedDays, false)
-                    }) {
-                        Text("Квадрат 1:1")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = {
-                        showShareChooser = false
-                        onShare(ch, stats.completedDays, true)
-                    }) {
-                        Text("Сторис 9:16")
-                    }
-                }
-            )
-        }
-
-        if (showDeleteConfirm) {
-            AlertDialog(
-                onDismissRequest = { showDeleteConfirm = false },
-                title = { Text("Удалить вызов?") },
-                text = { Text("Весь прогресс по этому вызову будет удалён безвозвратно.") },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            showDeleteConfirm = false
-                            vm.deleteChallenge(ch.id)
-                            onBack()
-                        }
-                    ) {
-                        Text("Удалить", color = MaterialTheme.colorScheme.error)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDeleteConfirm = false }) {
-                        Text("Отмена")
-                    }
-                }
-            )
-        }
-if (showFinishDialog) {
+        if (showFinishDialog) {
             CelebrationConfetti()
 
             AlertDialog(
@@ -2399,3 +2322,35 @@ if (showFinishDialog) {
                 }
             )
         }
+    }
+
+    if (showShareChooser) {
+        AlertDialog(
+            onDismissRequest = { showShareChooser = false },
+            title = { Text("Формат карточки") },
+            text = { Text("Выберите, какую карточку прогресса сгенерировать для отправки:") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showShareChooser = false
+                    onShare(ch, stats.completedDays, false)
+                }) {
+                    Text("Квадрат 1:1")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showShareChooser = false
+                    onShare(ch, stats.completedDays, true)
+                }) {
+                    Text("Сторис 9:16")
+                }
+            }
+        )
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Удалить вызов?") },
+            text = { Text("Весь прогресс по этому вызову будет удалён безвозвратно.") },
+            confirmButt
